@@ -1,0 +1,44 @@
+[
+	{
+		"id": "ruzha",
+		"name": "Повна ружа (Зірка)",
+		"region": "Гуцульщина",
+		"meaning": "Символ сонця, світла, гармонії та пробудження природи",
+		"imageUrl": "/assets/symbols/ruzha.png"
+	},
+	{
+		"id": "sontse",
+		"name": "Трикветр (Солярний знак)",
+		"region": "Поділля",
+		"meaning": "Оберіг від злих сил, знак руху сонця та життєвої енергії",
+		"imageUrl": "/assets/symbols/sontse.png"
+	},
+	{
+		"id": "bezkonechnyk",
+		"name": "Безконечник",
+		"region": "Київщина",
+		"meaning": "Символ води, вічності, неперервності роду та життя",
+		"imageUrl": "/assets/symbols/bezkonechnyk.png"
+	},
+	{
+		"id": "berehynia",
+		"name": "Берегиня",
+		"region": "Полтавщина",
+		"meaning": "Праматір усього живого, захисниця дому, родючості та родини",
+		"imageUrl": "/assets/symbols/berehynia.png"
+	},
+	{
+		"id": "krest",
+		"name": "Сварґа / Хрест",
+		"region": "Волинь",
+		"meaning": "Знак чотирьох сторін світу, духовного захисту та оновлення",
+		"imageUrl": "/assets/symbols/krest.png"
+	},
+	{
+		"id": "dubok",
+		"name": "Дубовий листочок",
+		"region": "Буковина",
+		"meaning": "Символ чоловічої сили, міцного здоров'я та довголіття",
+		"imageUrl": "/assets/symbols/dubok.png"
+	}
+]
