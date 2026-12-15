@@ -3,12 +3,32 @@ export type EggColor = 'white' | 'brown';
 export type GridStructure = 'freestyle' | 'halves' | 'quarters' | 'eighths' | 'sixteenths';
 export type DividerStyle = 'line' | 'wave' | 'wheat';
 export type SymmetryMode = 'none' | 'all' | 'alternate' | 'mirror';
+export type EditorMode = 'sketch' | 'wax';
+export type SymbolColor =
+	| 'white'
+	| 'yellow'
+	| 'orange'
+	| 'red'
+	| 'green'
+	| 'black'
+	| 'brown'
+	| 'original';
+export type DyeStage = 'base' | 'yellow' | 'orange' | 'red' | 'green' | 'black';
 
 export interface SymbolItem {
 	id: string;
 	name: string;
+	nameEn?: string;
 	region: string;
+	regionEn?: string;
 	meaning: string;
+	meaningEn?: string;
+	origin?: string;
+	originEn?: string;
+	colorsMeaning?: string;
+	colorsMeaningEn?: string;
+	placement?: string;
+	placementEn?: string;
 	imageUrl: string;
 }
 
@@ -20,7 +40,9 @@ export interface PlacedSymbol {
 	x: number;
 	y: number;
 	scale: number;
+	rotation?: number;
 	symmetry?: SymmetryMode;
+	color?: SymbolColor;
 }
 
 export interface PysankaConfig {
@@ -29,6 +51,9 @@ export interface PysankaConfig {
 	structure: GridStructure;
 	divider: DividerStyle | null;
 	symmetry: SymmetryMode;
+	mode: EditorMode;
+	dyeStage: DyeStage;
+	isWaxMelted: boolean;
 	placedSymbols: PlacedSymbol[];
 }
 

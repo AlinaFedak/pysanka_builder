@@ -1,11 +1,12 @@
 import type { Metadata, Viewport } from 'next';
 import React, { Suspense } from 'react';
 import './globals.css';
-import { Navbar } from '@/components/layout/Navbar';
+import { Footer, Navbar } from '@/components/layout/Navbar';
 import { PysankaProvider } from '@/context/PysankaContext';
+import { PreferencesProvider } from '@/context/PreferencesContext';
 
 export const metadata: Metadata = {
-	title: 'Писанкар: Інтерактивний конструктор писанок',
+	title: 'Писанкар - Інтерактивний конструктор писанок',
 	description: 'Вебдодаток для створення, вивчення символіки та збереження писанок',
 };
 
@@ -20,19 +21,23 @@ export default function RootLayout({
 	children: React.ReactNode;
 }>) {
 	return (
-		<html lang="uk">
-			<body className="flex min-h-screen flex-col bg-amber-50/20 text-stone-900 antialiased">
-				<PysankaProvider>
-					<Suspense fallback={<div className="h-14 border-b border-amber-200/80 bg-white" />}>
-						<Navbar />
-					</Suspense>
+		<html lang="uk" suppressHydrationWarning>
+			<body className="flex min-h-screen flex-col bg-amber-50/20 text-stone-900 antialiased transition-colors dark:bg-stone-950 dark:text-stone-100">
+				<PreferencesProvider>
+					<PysankaProvider>
+						<Suspense
+							fallback={
+								<div className="h-14 border-b border-amber-200/80 bg-white dark:border-stone-800 dark:bg-stone-900" />
+							}
+						>
+							<Navbar />
+						</Suspense>
 
-					<div className="flex-1">{children}</div>
+						<div className="flex-1">{children}</div>
 
-					<footer className="border-t border-stone-200 bg-white py-4 text-center text-xs text-stone-500">
-						Проєкт «Писанкар»
-					</footer>
-				</PysankaProvider>
+						<Footer />
+					</PysankaProvider>
+				</PreferencesProvider>
 			</body>
 		</html>
 	);
