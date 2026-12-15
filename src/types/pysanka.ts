@@ -12,6 +12,7 @@ export type SymbolColor =
 	| 'green'
 	| 'black'
 	| 'brown'
+	| 'quail'
 	| 'original';
 export type DyeStage = 'base' | 'yellow' | 'orange' | 'red' | 'green' | 'black';
 
@@ -59,6 +60,7 @@ export interface PysankaConfig {
 
 export interface SavedPysanka extends PysankaConfig {
 	id: string;
+	userId?: string | null;
 	title: string;
 	author: string;
 	createdAt: string;

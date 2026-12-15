@@ -1,4 +1,11 @@
-import { DyeStage, EggColor, EggSpecies, PlacedSymbol, SymbolColor } from '@/types/pysanka';
+import {
+	DyeStage,
+	EditorMode,
+	EggColor,
+	EggSpecies,
+	PlacedSymbol,
+	SymbolColor,
+} from '@/types/pysanka';
 
 export const SYMBOL_COLOR_OPTIONS: {
 	value: SymbolColor;
@@ -11,50 +18,50 @@ export const SYMBOL_COLOR_OPTIONS: {
 		value: 'white',
 		labelUk: 'Білий',
 		labelEn: 'White',
-		hex: '#faf7f2',
-		swatchClass: 'bg-[#faf7f2] border-stone-400',
+		hex: '#f2ede2',
+		swatchClass: 'bg-[#f2ede2] border-stone-400',
 	},
 	{
 		value: 'yellow',
-		labelUk: 'Жовтий',
-		labelEn: 'Yellow',
-		hex: '#e5b522',
-		swatchClass: 'bg-[#e5b522] border-[#b88d14]',
+		labelUk: 'Жовтий (вохра)',
+		labelEn: 'Ochre Yellow',
+		hex: '#c99e38',
+		swatchClass: 'bg-[#c99e38] border-[#9e7922]',
 	},
 	{
 		value: 'orange',
 		labelUk: 'Помаранчевий',
-		labelEn: 'Orange',
-		hex: '#e06324',
-		swatchClass: 'bg-[#e06324] border-[#b04815]',
+		labelEn: 'Terracotta',
+		hex: '#c26934',
+		swatchClass: 'bg-[#c26934] border-[#964c20]',
 	},
 	{
 		value: 'red',
-		labelUk: 'Червоний',
-		labelEn: 'Red',
-		hex: '#cf3636',
-		swatchClass: 'bg-[#cf3636] border-[#9c2222]',
+		labelUk: 'Червоний (марена)',
+		labelEn: 'Madder Red',
+		hex: '#9e3b33',
+		swatchClass: 'bg-[#9e3b33] border-[#752721]',
 	},
 	{
 		value: 'green',
-		labelUk: 'Зелений',
-		labelEn: 'Green',
-		hex: '#259649',
-		swatchClass: 'bg-[#259649] border-[#196e34]',
+		labelUk: 'Зелений (мох)',
+		labelEn: 'Moss Green',
+		hex: '#4c694a',
+		swatchClass: 'bg-[#4c694a] border-[#354d33]',
 	},
 	{
 		value: 'black',
-		labelUk: 'Чорний',
-		labelEn: 'Black',
-		hex: '#24201e',
-		swatchClass: 'bg-[#24201e] border-stone-900',
+		labelUk: 'Чорний (кора дуба)',
+		labelEn: 'Oak Bark Black',
+		hex: '#36302c',
+		swatchClass: 'bg-[#36302c] border-stone-900',
 	},
 	{
 		value: 'original',
 		labelUk: 'Рідний',
 		labelEn: 'Original',
 		hex: '',
-		swatchClass: 'bg-gradient-to-tr from-[#e5b522] via-[#cf3636] to-[#259649] border-stone-400',
+		swatchClass: 'bg-gradient-to-tr from-[#c99e38] via-[#9e3b33] to-[#4c694a] border-stone-400',
 	},
 ];
 
@@ -72,47 +79,47 @@ export const DYE_STAGES: {
 		labelUk: 'Основа шкаралупи',
 		labelEn: 'Natural shell',
 		shellHex: null,
-		swatchClass: 'bg-[#faf7f2] border-stone-400',
+		swatchClass: 'bg-[#f2ede2] border-stone-400',
 	},
 	{
 		value: 'yellow',
 		stepNum: 2,
-		labelUk: 'Жовта фарба',
-		labelEn: 'Yellow Dye',
-		shellHex: '#ebd052',
-		swatchClass: 'bg-[#e5b522] border-[#b88d14]',
+		labelUk: 'Жовтий відвар',
+		labelEn: 'Ochre Yellow',
+		shellHex: '#d4b254',
+		swatchClass: 'bg-[#c99e38] border-[#9e7922]',
 	},
 	{
 		value: 'orange',
 		stepNum: 3,
-		labelUk: 'Помаранчева фарба',
-		labelEn: 'Orange Dye',
-		shellHex: '#e38249',
-		swatchClass: 'bg-[#e06324] border-[#b04815]',
+		labelUk: 'Цибулиння (теракот)',
+		labelEn: 'Onion Skin Orange',
+		shellHex: '#c97844',
+		swatchClass: 'bg-[#c26934] border-[#964c20]',
 	},
 	{
 		value: 'red',
 		stepNum: 4,
-		labelUk: 'Червона фарба',
-		labelEn: 'Red Dye',
-		shellHex: '#d44c46',
-		swatchClass: 'bg-[#cf3636] border-[#9c2222]',
+		labelUk: 'Червона марена',
+		labelEn: 'Madder Red',
+		shellHex: '#ab4941',
+		swatchClass: 'bg-[#9e3b33] border-[#752721]',
 	},
 	{
 		value: 'green',
 		stepNum: 5,
-		labelUk: 'Зелена фарба',
-		labelEn: 'Green Dye',
-		shellHex: '#3da15d',
-		swatchClass: 'bg-[#259649] border-[#196e34]',
+		labelUk: 'Трав’яний зелений',
+		labelEn: 'Herbal Green',
+		shellHex: '#5e7a5b',
+		swatchClass: 'bg-[#4c694a] border-[#354d33]',
 	},
 	{
 		value: 'black',
 		stepNum: 6,
-		labelUk: 'Чорна фарба',
-		labelEn: 'Black Dye',
-		shellHex: '#292523',
-		swatchClass: 'bg-[#24201e] border-stone-900',
+		labelUk: 'Темна кора дуба',
+		labelEn: 'Oak Bark Dark',
+		shellHex: '#423b36',
+		swatchClass: 'bg-[#36302c] border-stone-900',
 	},
 ];
 
@@ -124,7 +131,8 @@ export function getStageIndex(stage: DyeStage): number {
 
 export function getSymbolHex(color?: SymbolColor): string | null {
 	if (!color || color === 'original') return null;
-	if (color === 'brown') return '#b57b4c';
+	if (color === 'brown') return '#a8764c';
+	if (color === 'quail') return '#dcd3c1';
 	const found = SYMBOL_COLOR_OPTIONS.find((item) => item.value === color);
 	return found ? found.hex : null;
 }
@@ -135,9 +143,8 @@ export function getWaxSymbolColor(
 	eggColor: EggColor | null
 ): SymbolColor {
 	if (stage === 'base') {
-		if (species !== 'quail' && eggColor === 'brown') {
-			return 'brown';
-		}
+		if (species === 'quail') return 'quail';
+		if (eggColor === 'brown') return 'brown';
 		return 'white';
 	}
 	return stage;
@@ -146,11 +153,12 @@ export function getWaxSymbolColor(
 export function getEffectiveShellDyeHex(
 	dyeStage: DyeStage,
 	isWaxMelted: boolean,
-	placedSymbols: PlacedSymbol[]
+	placedSymbols: PlacedSymbol[],
+	mode: EditorMode = 'sketch'
 ): string | null {
 	let targetStage = dyeStage;
 
-	if (isWaxMelted && dyeStage === 'base' && placedSymbols.length > 0) {
+	if (mode === 'sketch' && isWaxMelted && dyeStage === 'base' && placedSymbols.length > 0) {
 		targetStage = 'black';
 	}
 

@@ -6,6 +6,9 @@ import { SavedPysanka } from '@/types/pysanka';
 import { getSymmetryPositions } from '@/utils/symmetry';
 import { getEffectiveShellDyeHex, getSymbolHex } from '@/utils/colors';
 import { usePreferences } from '@/context/PreferencesContext';
+import { useAuth } from '@/context/AuthContext';
+import { mapRowToPysanka, supabase } from '@/lib/supabase';
+import { AiDecodeModal } from '@/components/gallery/AiDecodeModal';
 
 const SPECIES_LABELS: Record<string, { uk: string; en: string }> = {
 	chicken: { uk: 'Куряче', en: 'Chicken' },
@@ -76,7 +79,6 @@ async function exportPysankaToPng(item: SavedPysanka) {
 
 	const eggImg = await loadHtmlImage(eggSrc);
 
-	// 1. Малюємо основу яйця або векторний силует
 	if (eggImg) {
 		ctx.drawImage(eggImg, 0, 0, width, height);
 	} else {
@@ -93,7 +95,6 @@ async function exportPysankaToPng(item: SavedPysanka) {
 		ctx.stroke();
 	}
 
-	// 2. Створюємо шар орнаменту, обрізаний строго за силуетом яйця
 	const overlay = document.createElement('canvas');
 	overlay.width = width;
 	overlay.height = height;
@@ -125,7 +126,6 @@ async function exportPysankaToPng(item: SavedPysanka) {
 		}
 	}
 
-	// Кеш завантажених зображень символів
 	const symbolCache = new Map<string, HTMLImageElement | null>();
 	for (const sym of item.placedSymbols) {
 		if (!symbolCache.has(sym.imageUrl)) {
@@ -133,7 +133,6 @@ async function exportPysankaToPng(item: SavedPysanka) {
 		}
 	}
 
-	// 3. Малюємо всі символи та їхні симетричні копії
 	for (const sym of item.placedSymbols) {
 		const symImg = symbolCache.get(sym.imageUrl);
 		if (!symImg) continue;
@@ -180,7 +179,6 @@ async function exportPysankaToPng(item: SavedPysanka) {
 		}
 	}
 
-	// Обрізаємо шар орнаменту за альфа-каналом основи яйця
 	if (eggImg) {
 		octx.globalCompositeOperation = 'destination-in';
 		octx.drawImage(eggImg, 0, 0, width, height);
@@ -193,7 +191,6 @@ async function exportPysankaToPng(item: SavedPysanka) {
 
 	ctx.drawImage(overlay, 0, 0);
 
-	// 4. Завантажуємо готовий PNG
 	const dataUrl = canvas.toDataURL('image/png');
 	const link = document.createElement('a');
 	const safeName = item.title.replace(/[\\/:*?"<>|]/g, '_').trim() || 'pysanka';
@@ -204,14 +201,17 @@ async function exportPysankaToPng(item: SavedPysanka) {
 
 export default function GalleryPage() {
 	const { lang } = usePreferences();
+	const { user } = useAuth();
 	const [pysanky, setPysanky] = useState<SavedPysanka[]>([]);
 	const [loading, setLoading] = useState<boolean>(true);
 	const [error, setError] = useState<string | null>(null);
+	const [filterMode, setFilterMode] = useState<'all' | 'mine'>('all');
 
 	const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 	const [renamingId, setRenamingId] = useState<string | null>(null);
 	const [renameValue, setRenameValue] = useState<string>('');
 	const [toastMessage, setToastMessage] = useState<string | null>(null);
+	const [decodingPysanka, setDecodingPysanka] = useState<SavedPysanka | null>(null);
 
 	const showToast = (msg: string) => {
 		setToastMessage(msg);
@@ -220,28 +220,65 @@ export default function GalleryPage() {
 		}, 2800);
 	};
 
+	const cacheItemLocally = (item: SavedPysanka) => {
+		const localRaw = localStorage.getItem('my_pysanky');
+		const localItems: SavedPysanka[] = localRaw ? JSON.parse(localRaw) : [];
+		if (!localItems.some((existing) => existing.id === item.id)) {
+			localStorage.setItem('my_pysanky', JSON.stringify([item, ...localItems]));
+		}
+	};
+
 	useEffect(() => {
 		async function loadGallery() {
 			setLoading(true);
 			setError(null);
 			try {
 				const response = await fetch('/api/pysanky');
-				if (!response.ok) {
-					throw new Error(`Помилка завантаження: ${response.status}`);
-				}
-				const serverItems: SavedPysanka[] = await response.json();
+				const serverItems: SavedPysanka[] = response.ok ? await response.json() : [];
 
 				const localRaw = localStorage.getItem('my_pysanky');
 				const localItems: SavedPysanka[] = localRaw ? JSON.parse(localRaw) : [];
 
+				let cloudItems: SavedPysanka[] = [];
+				if (supabase) {
+					const { data } = await supabase
+						.from('pysanky')
+						.select('*')
+						.order('created_at', { ascending: false });
+
+					if (data) {
+						cloudItems = data.map((row) =>
+							mapRowToPysanka(row as Record<string, unknown>)
+						);
+					}
+				}
+
 				const mergedMap = new Map<string, SavedPysanka>();
-				[...localItems, ...serverItems].forEach((item) => {
-					mergedMap.set(item.id, item);
+				[...cloudItems, ...localItems, ...serverItems].forEach((item) => {
+					if (!mergedMap.has(item.id)) {
+						mergedMap.set(item.id, item);
+					}
 				});
 
-				// Якщо відкрили посилання ?shared=..., підтягуємо писанку з URL
+				let sharedId: string | null = null;
+
 				if (typeof window !== 'undefined') {
 					const params = new URLSearchParams(window.location.search);
+					sharedId = params.get('id');
+
+					if (sharedId && supabase && !mergedMap.has(sharedId)) {
+						const { data: sharedRow } = await supabase
+							.from('pysanky')
+							.select('*')
+							.eq('id', sharedId)
+							.maybeSingle();
+
+						if (sharedRow) {
+							const mapped = mapRowToPysanka(sharedRow as Record<string, unknown>);
+							mergedMap.set(mapped.id, mapped);
+						}
+					}
+
 					const sharedRaw = params.get('shared');
 					if (sharedRaw) {
 						try {
@@ -258,7 +295,11 @@ export default function GalleryPage() {
 					}
 				}
 
-				setPysanky(Array.from(mergedMap.values()));
+				const allItems = Array.from(mergedMap.values());
+				if (sharedId) {
+					allItems.sort((a, b) => (a.id === sharedId ? -1 : b.id === sharedId ? 1 : 0));
+				}
+				setPysanky(allItems);
 			} catch (err) {
 				setError(err instanceof Error ? err.message : 'Не вдалося завантажити галерею');
 			} finally {
@@ -269,7 +310,6 @@ export default function GalleryPage() {
 		loadGallery();
 	}, []);
 
-	// Закриття меню трьох крапок при кліку поза ним
 	useEffect(() => {
 		if (!openMenuId) return;
 		const closeMenu = () => setOpenMenuId(null);
@@ -304,6 +344,14 @@ export default function GalleryPage() {
 			localStorage.setItem('my_pysanky', JSON.stringify(updated));
 		}
 
+		if (supabase && user) {
+			await supabase
+				.from('pysanky')
+				.update({ title: trimmed })
+				.eq('id', id)
+				.eq('user_id', user.id);
+		}
+
 		try {
 			await fetch(`/api/pysanky/${id}`, {
 				method: 'PATCH',
@@ -311,7 +359,7 @@ export default function GalleryPage() {
 				body: JSON.stringify({ title: trimmed }),
 			});
 		} catch {
-			// Ігноруємо, якщо запис існує лише в localStorage
+			// Ігноруємо, якщо запис існує лише в localStorage / Supabase
 		}
 
 		showToast(lang === 'en' ? 'Name updated!' : 'Назву змінено!');
@@ -320,8 +368,12 @@ export default function GalleryPage() {
 	const handleShare = async (item: SavedPysanka) => {
 		setOpenMenuId(null);
 		try {
-			const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(item))));
-			const shareUrl = `${window.location.origin}/gallery?shared=${encoded}`;
+			const shareUrl =
+				supabase && item.userId
+					? `${window.location.origin}/gallery?id=${encodeURIComponent(item.id)}`
+					: `${window.location.origin}/gallery?shared=${btoa(
+							unescape(encodeURIComponent(JSON.stringify(item)))
+						)}`;
 
 			if (navigator.share) {
 				await navigator.share({
@@ -356,6 +408,14 @@ export default function GalleryPage() {
 
 	async function handleDelete(id: string) {
 		try {
+			if (supabase && user) {
+				await supabase
+					.from('pysanky')
+					.delete()
+					.eq('id', id)
+					.eq('user_id', user.id);
+			}
+
 			await fetch(`/api/pysanky/${id}`, { method: 'DELETE' });
 
 			setPysanky((prev) => prev.filter((item) => item.id !== id));
@@ -370,6 +430,11 @@ export default function GalleryPage() {
 			alert(lang === 'en' ? 'Failed to delete pysanka' : 'Не вдалося видалити писанку');
 		}
 	}
+
+	const visiblePysanky =
+		filterMode === 'mine' && user
+			? pysanky.filter((item) => item.userId === user.id)
+			: pysanky;
 
 	return (
 		<main className="min-h-screen bg-amber-50/30 py-6 dark:bg-stone-950">
@@ -392,12 +457,41 @@ export default function GalleryPage() {
 						</p>
 					</div>
 
-					<Link
-						href="/create?new=1"
-						className="rounded-xl bg-amber-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-amber-800"
-					>
-						{lang === 'en' ? '+ Create New' : '+ Створити нову'}
-					</Link>
+					<div className="flex flex-wrap items-center gap-2.5">
+						{user && (
+							<div className="flex rounded-xl border border-stone-200 bg-white p-1 text-xs font-semibold dark:border-stone-700 dark:bg-stone-900">
+								<button
+									type="button"
+									onClick={() => setFilterMode('all')}
+									className={`rounded-lg px-3 py-1.5 transition ${
+										filterMode === 'all'
+											? 'bg-amber-700 text-white'
+											: 'text-stone-600 hover:text-stone-900 dark:text-stone-300'
+									}`}
+								>
+									{lang === 'en' ? 'All' : 'Усі'}
+								</button>
+								<button
+									type="button"
+									onClick={() => setFilterMode('mine')}
+									className={`rounded-lg px-3 py-1.5 transition ${
+										filterMode === 'mine'
+											? 'bg-amber-700 text-white'
+											: 'text-stone-600 hover:text-stone-900 dark:text-stone-300'
+									}`}
+								>
+									{lang === 'en' ? 'My Works' : 'Мої роботи'}
+								</button>
+							</div>
+						)}
+
+						<Link
+							href="/create?new=1"
+							className="rounded-xl bg-amber-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-amber-800"
+						>
+							{lang === 'en' ? '+ Create New' : '+ Створити нову'}
+						</Link>
+					</div>
 				</div>
 
 				{loading && (
@@ -412,12 +506,16 @@ export default function GalleryPage() {
 					</div>
 				)}
 
-				{!loading && !error && pysanky.length === 0 && (
+				{!loading && !error && visiblePysanky.length === 0 && (
 					<div className="mt-8 rounded-2xl border border-stone-200 bg-white p-10 text-center dark:border-stone-800 dark:bg-stone-900">
 						<p className="text-sm text-stone-600 dark:text-stone-400">
-							{lang === 'en'
-								? 'There are no pysanky in the gallery yet.'
-								: 'У галереї поки немає жодної писанки.'}
+							{filterMode === 'mine'
+								? lang === 'en'
+									? 'You have not saved any pysanky to your account yet.'
+									: 'У вашому акаунті поки немає збережених писанок.'
+								: lang === 'en'
+									? 'There are no pysanky in the gallery yet.'
+									: 'У галереї поки немає жодної писанки.'}
 						</p>
 						<Link
 							href="/create?new=1"
@@ -428,9 +526,9 @@ export default function GalleryPage() {
 					</div>
 				)}
 
-				{!loading && !error && pysanky.length > 0 && (
+				{!loading && !error && visiblePysanky.length > 0 && (
 					<div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-						{pysanky.map((item) => {
+						{visiblePysanky.map((item) => {
 							const eggSrc =
 								item.species === 'quail'
 									? '/assets/eggs/quail.png'
@@ -460,6 +558,7 @@ export default function GalleryPage() {
 
 							const isMenuOpen = openMenuId === item.id;
 							const isRenaming = renamingId === item.id;
+							const isOwner = !item.userId || (Boolean(user) && item.userId === user?.id);
 
 							return (
 								<article
@@ -490,18 +589,39 @@ export default function GalleryPage() {
 											<div className="absolute right-0 mt-1.5 w-48 overflow-hidden rounded-xl border border-stone-200 bg-white py-1 text-xs shadow-lg dark:border-stone-700 dark:bg-stone-800">
 												<button
 													type="button"
-													onClick={() => startRename(item)}
-													className="flex w-full items-center gap-2 px-3 py-2 text-left font-medium text-stone-700 transition hover:bg-amber-50 hover:text-amber-900 dark:text-stone-200 dark:hover:bg-stone-700"
+													onClick={() => {
+														setOpenMenuId(null);
+														setDecodingPysanka(item);
+													}}
+													className="flex w-full items-center gap-2 px-3 py-2 text-left font-medium text-amber-800 transition hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-stone-700"
 												>
-													<span>✎</span>
+													<span>✨</span>
 													<span>
-														{lang === 'en' ? 'Rename' : 'Перейменувати'}
+														{lang === 'en'
+															? 'Decode pysanka'
+															: 'Розшифрувати писанку'}
 													</span>
 												</button>
 
+												{isOwner && (
+													<button
+														type="button"
+														onClick={() => startRename(item)}
+														className="flex w-full items-center gap-2 px-3 py-2 text-left font-medium text-stone-700 transition hover:bg-amber-50 hover:text-amber-900 dark:text-stone-200 dark:hover:bg-stone-700"
+													>
+														<span>✎</span>
+														<span>
+															{lang === 'en' ? 'Rename' : 'Перейменувати'}
+														</span>
+													</button>
+												)}
+
 												<Link
 													href={`/create?copy=${item.id}`}
-													onClick={() => setOpenMenuId(null)}
+													onClick={() => {
+														cacheItemLocally(item);
+														setOpenMenuId(null);
+													}}
 													className="flex w-full items-center gap-2 px-3 py-2 text-left font-medium text-stone-700 transition hover:bg-amber-50 hover:text-amber-900 dark:text-stone-200 dark:hover:bg-stone-700"
 												>
 													<span>❐</span>
@@ -658,7 +778,6 @@ export default function GalleryPage() {
 											{lang === 'en' ? 'Author:' : 'Автор:'} {item.author}
 										</p>
 
-										{/* Нейтральні теги параметрів (візуально відрізняються від кнопки Редагувати) */}
 										<div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
 											<span className="rounded-full border border-stone-200 bg-stone-100/80 px-2.5 py-0.5 text-stone-600 dark:border-stone-700 dark:bg-stone-800/80 dark:text-stone-300">
 												{SPECIES_LABELS[item.species]?.[lang] || item.species}
@@ -678,22 +797,41 @@ export default function GalleryPage() {
 										</div>
 									</div>
 
-									{/* Нижня панель дій: акцентна кнопка Редагувати + Видалити */}
+									{/* Нижня панель дій */}
 									<div className="mt-4 flex items-center justify-between gap-2 border-t border-stone-100 pt-3 dark:border-stone-800">
-										<Link
-											href={`/create?edit=${item.id}`}
-											className="rounded-xl bg-amber-700 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-amber-800 dark:bg-amber-600 dark:hover:bg-amber-500"
-										>
-											{lang === 'en' ? 'Edit' : 'Редагувати'}
-										</Link>
+										{isOwner ? (
+											<>
+												<Link
+													href={`/create?edit=${item.id}`}
+													onClick={() => cacheItemLocally(item)}
+													className="rounded-xl bg-amber-700 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-amber-800 dark:bg-amber-600 dark:hover:bg-amber-500"
+												>
+													{lang === 'en' ? 'Edit' : 'Редагувати'}
+												</Link>
 
-										<button
-											type="button"
-											onClick={() => handleDelete(item.id)}
-											className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-600 transition hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
-										>
-											{lang === 'en' ? 'Delete' : 'Видалити'}
-										</button>
+												<button
+													type="button"
+													onClick={() => handleDelete(item.id)}
+													className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-600 transition hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+												>
+													{lang === 'en' ? 'Delete' : 'Видалити'}
+												</button>
+											</>
+										) : (
+											<>
+												<Link
+													href={`/create?copy=${item.id}`}
+													onClick={() => cacheItemLocally(item)}
+													className="rounded-xl border border-amber-600/70 px-3.5 py-1.5 text-xs font-semibold text-amber-900 transition hover:bg-amber-50 dark:border-amber-500/70 dark:text-amber-300 dark:hover:bg-stone-800"
+												>
+													{lang === 'en' ? 'Remix Copy' : 'Скопіювати собі'}
+												</Link>
+
+												<span className="text-[11px] text-stone-400 dark:text-stone-500">
+													{lang === 'en' ? 'Community work' : 'Робота іншого автора'}
+												</span>
+											</>
+										)}
 									</div>
 								</article>
 							);
@@ -701,6 +839,11 @@ export default function GalleryPage() {
 					</div>
 				)}
 			</div>
+
+			<AiDecodeModal
+				pysanka={decodingPysanka}
+				onClose={() => setDecodingPysanka(null)}
+			/>
 		</main>
 	);
 }

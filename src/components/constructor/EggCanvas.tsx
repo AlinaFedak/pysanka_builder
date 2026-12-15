@@ -2,25 +2,25 @@
 
 import React, { useRef, useState } from 'react';
 import { usePysanka } from '@/context/PysankaContext';
-import { usePreferences } from '@/context/PreferencesContext';
 import {
 	getSymmetryPositions,
 	invertSymmetryPoint,
-	isInsideEgg,
+	isSymbolInsideEgg,
 } from '@/utils/symmetry';
 import { getEffectiveShellDyeHex, getSymbolHex } from '@/utils/colors';
 
+interface DragSession {
+	uid: string;
+	copyIndex: number;
+}
+
 export function EggCanvas() {
 	const { state, dispatch } = usePysanka();
-	const { lang } = usePreferences();
 	const { config, selectedUid } = state;
 
 	const canvasRef = useRef<HTMLDivElement>(null);
-	const [draggingInfo, setDraggingInfo] = useState<{
-		uid: string;
-		copyIndex: number;
-		isOutside: boolean;
-	} | null>(null);
+	const [dragSession, setDragSession] = useState<DragSession | null>(null);
+	const [outOfBoundsUid, setOutOfBoundsUid] = useState<string | null>(null);
 	const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
 	const handleImageError = (src: string) => {
@@ -43,38 +43,64 @@ export function EggCanvas() {
 		return '#faf7f2';
 	};
 
-	const shellDyeHex = getEffectiveShellDyeHex(
-		config.dyeStage,
-		config.isWaxMelted,
-		config.placedSymbols
-	);
+	const shellDyeHex =
+		config.mode === 'wax'
+			? getEffectiveShellDyeHex(
+					config.dyeStage,
+					config.isWaxMelted,
+					config.placedSymbols,
+					config.mode
+				)
+			: null;
 
-	const updatePositionFromPointer = (
-		uid: string,
-		copyIndex: number,
+	// Якщо віск стерли на чистому яйці без занурення у фарбу — на шкаралупі не лишається сліду
+	const isUnDyedWaxMelted =
+		config.mode === 'wax' && config.isWaxMelted && config.dyeStage === 'base';
+
+	const computePrimaryFromPointer = (
+		session: DragSession,
 		clientX: number,
 		clientY: number
-	) => {
-		if (!canvasRef.current) return;
+	): { x: number; y: number } | null => {
+		if (!canvasRef.current) return null;
 		const rect = canvasRef.current.getBoundingClientRect();
-		const dragXPct = ((clientX - rect.left) / rect.width) * 100;
-		const dragYPct = ((clientY - rect.top) / rect.height) * 100;
+		const dragX = ((clientX - rect.left) / rect.width) * 100;
+		const dragY = ((clientY - rect.top) / rect.height) * 100;
 
-		const targetItem = config.placedSymbols.find((s) => s.uid === uid);
-		if (!targetItem) return;
+		const item = config.placedSymbols.find((s) => s.uid === session.uid);
+		const effectiveSymmetry = item?.symmetry ?? config.symmetry;
 
-		const effectiveSymmetry = targetItem.symmetry ?? config.symmetry;
-		const primaryPos = invertSymmetryPoint(
-			dragXPct,
-			dragYPct,
-			copyIndex,
+		return invertSymmetryPoint(
+			dragX,
+			dragY,
+			session.copyIndex,
 			config.structure,
 			effectiveSymmetry,
 			config.species
 		);
+	};
 
-		const outside = !isInsideEgg(primaryPos.x, primaryPos.y, config.species);
-		setDraggingInfo({ uid, copyIndex, isOutside: outside });
+	const handlePointerDown = (
+		e: React.PointerEvent<HTMLDivElement>,
+		uid: string,
+		copyIndex: number
+	) => {
+		e.stopPropagation();
+		e.currentTarget.setPointerCapture(e.pointerId);
+		dispatch({ type: 'SELECT_SYMBOL', payload: uid });
+		setDragSession({ uid, copyIndex });
+		setOutOfBoundsUid(null);
+	};
+
+	const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>, uid: string) => {
+		if (!dragSession || dragSession.uid !== uid) return;
+		const primaryPos = computePrimaryFromPointer(dragSession, e.clientX, e.clientY);
+		if (!primaryPos) return;
+
+		const item = config.placedSymbols.find((s) => s.uid === uid);
+		const scale = item?.scale ?? 1;
+		const inside = isSymbolInsideEgg(primaryPos.x, primaryPos.y, config.species, scale);
+		setOutOfBoundsUid(inside ? null : uid);
 
 		dispatch({
 			type: 'SET_SYMBOL_POSITION',
@@ -86,41 +112,31 @@ export function EggCanvas() {
 		});
 	};
 
-	const handlePointerDown = (
-		e: React.PointerEvent<HTMLDivElement>,
-		uid: string,
-		copyIndex: number
-	) => {
-		e.stopPropagation();
-		e.currentTarget.setPointerCapture(e.pointerId);
-		dispatch({ type: 'SELECT_SYMBOL', payload: uid });
-		setDraggingInfo({ uid, copyIndex, isOutside: false });
-	};
+	const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>, uid: string) => {
+		if (!dragSession || dragSession.uid !== uid) return;
 
-	const handlePointerMove = (
-		e: React.PointerEvent<HTMLDivElement>,
-		uid: string,
-		copyIndex: number
-	) => {
-		if (!draggingInfo || draggingInfo.uid !== uid || draggingInfo.copyIndex !== copyIndex) {
-			return;
+		if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+			e.currentTarget.releasePointerCapture(e.pointerId);
 		}
-		updatePositionFromPointer(uid, copyIndex, e.clientX, e.clientY);
+
+		const primaryPos = computePrimaryFromPointer(dragSession, e.clientX, e.clientY);
+		const item = config.placedSymbols.find((s) => s.uid === uid);
+		const scale = item?.scale ?? 1;
+
+		if (
+			primaryPos &&
+			!isSymbolInsideEgg(primaryPos.x, primaryPos.y, config.species, scale)
+		) {
+			dispatch({ type: 'REMOVE_SYMBOL_BY_UID', payload: uid });
+		}
+
+		setDragSession(null);
+		setOutOfBoundsUid(null);
 	};
 
-	const handlePointerUp = (
-		e: React.PointerEvent<HTMLDivElement>,
-		uid: string,
-		copyIndex: number
-	) => {
-		if (draggingInfo && draggingInfo.uid === uid && draggingInfo.copyIndex === copyIndex) {
-			if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-				e.currentTarget.releasePointerCapture(e.pointerId);
-			}
-			if (draggingInfo.isOutside) {
-				dispatch({ type: 'REMOVE_SYMBOL_BY_UID', payload: uid });
-			}
-			setDraggingInfo(null);
+	const handleCanvasBackgroundPointerDown = () => {
+		if (selectedUid) {
+			dispatch({ type: 'SELECT_SYMBOL', payload: null });
 		}
 	};
 
@@ -141,8 +157,8 @@ export function EggCanvas() {
 	return (
 		<div
 			ref={canvasRef}
-			onPointerDown={() => dispatch({ type: 'SELECT_SYMBOL', payload: null })}
-			className="relative mx-auto aspect-[4/5] w-full max-w-[320px] select-none overflow-hidden rounded-2xl border border-amber-200 bg-amber-50/60 shadow-inner dark:border-stone-700 dark:bg-stone-800/80 sm:max-w-[360px]"
+			onPointerDown={handleCanvasBackgroundPointerDown}
+			className="relative mx-auto aspect-[4/5] w-full max-w-[320px] select-none overflow-hidden rounded-2xl border border-amber-200 bg-amber-50/70 shadow-inner transition-colors dark:border-stone-600 dark:bg-[#332f2b] sm:max-w-[360px]"
 		>
 			{/* Шар 1: Основа яйця */}
 			{!brokenImages[eggImageSrc] ? (
@@ -172,16 +188,16 @@ export function EggCanvas() {
 				</svg>
 			)}
 
+			{/* Шар 1.5: Барвник шкаралупи */}
+			{shellDyeHex && (
+				<div
+					style={{ ...maskStyles, backgroundColor: shellDyeHex }}
+					className="pointer-events-none absolute inset-0 opacity-90 mix-blend-multiply transition-colors duration-300"
+				/>
+			)}
+
 			{/* Шар 2 і 3 обрізаються строго за формою обраного яйця */}
 			<div style={maskStyles} className="pointer-events-none absolute inset-0">
-				{/* Шар барвника (у режимі з воском) */}
-				{shellDyeHex && (
-					<div
-						style={{ backgroundColor: shellDyeHex }}
-						className="pointer-events-none absolute inset-0 opacity-75 transition-colors duration-300"
-					/>
-				)}
-
 				{/* Шар 2: Сітка поділу */}
 				{gridImageSrc &&
 					(!brokenImages[gridImageSrc] ? (
@@ -219,71 +235,86 @@ export function EggCanvas() {
 						</svg>
 					))}
 
-				{/* Шар 3: Візуальні символи з обводкою навколо кожного елемента */}
-				{config.placedSymbols.map((item) => {
-					const effectiveSymmetry = item.symmetry ?? config.symmetry;
-					const points = getSymmetryPositions(
-						item.x,
-						item.y,
-						config.structure,
-						effectiveSymmetry,
-						config.species,
-						item.rotation ?? 0
-					);
-					const tintHex = getSymbolHex(item.color);
+				{/* Шар 3: Візуальні символи */}
+				{!isUnDyedWaxMelted &&
+					config.placedSymbols.map((item) => {
+						const effectiveSymmetry = item.symmetry ?? config.symmetry;
+						const points = getSymmetryPositions(
+							item.x,
+							item.y,
+							config.structure,
+							effectiveSymmetry,
+							config.species,
+							item.rotation ?? 0
+						);
 
-					return points.map((pt, idx) => (
-						<div
-							key={`${item.uid}-vis-${idx}`}
-							style={{
-								left: `${pt.x}%`,
-								top: `${pt.y}%`,
-								transform: `translate(-50%, -50%) scale(${item.scale}) rotate(${pt.rotation}deg)`,
-								filter:
-									'drop-shadow(1px 0 0 rgba(41,37,36,0.65)) drop-shadow(-1px 0 0 rgba(41,37,36,0.65)) drop-shadow(0 1px 0 rgba(41,37,36,0.65)) drop-shadow(0 -1px 0 rgba(41,37,36,0.65))',
-							}}
-							className="pointer-events-none absolute flex h-14 w-14 items-center justify-center"
-						>
-							{!brokenImages[item.imageUrl] ? (
-								tintHex ? (
-									<div
-										style={{
-											backgroundColor: tintHex,
-											WebkitMaskImage: `url(${item.imageUrl})`,
-											maskImage: `url(${item.imageUrl})`,
-											WebkitMaskSize: 'contain',
-											maskSize: 'contain',
-											WebkitMaskRepeat: 'no-repeat',
-											maskRepeat: 'no-repeat',
-											WebkitMaskPosition: 'center',
-											maskPosition: 'center',
-										}}
-										className="h-full w-full"
-									/>
+						const isWaxCovered = config.mode === 'wax' && !config.isWaxMelted;
+						const tintHex = isWaxCovered ? '#3d2e20' : getSymbolHex(item.color);
+						const isBeingDeleted = outOfBoundsUid === item.uid;
+
+						return points.map((pt, idx) => (
+							<div
+								key={`${item.uid}-vis-${idx}`}
+								style={{
+									left: `${pt.x}%`,
+									top: `${pt.y}%`,
+									transform: `translate(-50%, -50%) scale(${item.scale}) rotate(${pt.rotation}deg)`,
+								}}
+								className={`pointer-events-none absolute flex h-14 w-14 items-center justify-center transition-opacity ${
+									isBeingDeleted ? 'opacity-40' : 'opacity-100'
+								}`}
+							>
+								{!brokenImages[item.imageUrl] ? (
+									tintHex ? (
+										<div
+											style={{
+												backgroundColor: tintHex,
+												WebkitMaskImage: `url(${item.imageUrl})`,
+												maskImage: `url(${item.imageUrl})`,
+												WebkitMaskSize: 'contain',
+												maskSize: 'contain',
+												WebkitMaskRepeat: 'no-repeat',
+												maskRepeat: 'no-repeat',
+												WebkitMaskPosition: 'center',
+												maskPosition: 'center',
+											}}
+											className="h-full w-full"
+										/>
+									) : (
+										<img
+											src={item.imageUrl}
+											alt={item.name}
+											draggable={false}
+											onError={() => handleImageError(item.imageUrl)}
+											className="h-full w-full object-contain"
+										/>
+									)
 								) : (
-									<img
-										src={item.imageUrl}
-										alt={item.name}
-										draggable={false}
-										onError={() => handleImageError(item.imageUrl)}
-										className="h-full w-full object-contain"
-									/>
-								)
-							) : (
-								<span className="rounded-full border border-red-800 bg-red-50/90 px-1.5 py-0.5 text-[10px] font-semibold leading-tight text-red-900 shadow-sm">
-									{item.name.split(' ')[0]}
-								</span>
-							)}
-						</div>
-					));
-				})}
+									<span
+										style={
+											tintHex
+												? {
+														backgroundColor: tintHex,
+														color: item.color === 'white' ? '#1c1917' : '#ffffff',
+														borderColor: tintHex,
+													}
+												: undefined
+										}
+										className="rounded-full border border-red-800 bg-red-50/90 px-1.5 py-0.5 text-[10px] font-semibold leading-tight text-red-900 shadow-sm"
+									>
+										{item.name.split(' ')[0]}
+									</span>
+								)}
+							</div>
+						));
+					})}
 			</div>
 
-			{/* Шар 4: Інтерактивні маркери та обводка кожного елемента */}
+			{/* Шар 4: Делікатні інтерактивні маркери */}
 			{config.placedSymbols.map((item) => {
 				const isSelected = item.uid === selectedUid;
-				const isDraggingThis = draggingInfo?.uid === item.uid;
-				const isOutside = isDraggingThis && draggingInfo?.isOutside;
+				const isDragging = dragSession?.uid === item.uid;
+				const isBeingDeleted = outOfBoundsUid === item.uid;
 				const effectiveSymmetry = item.symmetry ?? config.symmetry;
 				const points = getSymmetryPositions(
 					item.x,
@@ -294,44 +325,34 @@ export function EggCanvas() {
 					item.rotation ?? 0
 				);
 
-				return points.map((pt) => (
+				return points.map((pt, idx) => (
 					<div
-						key={`${item.uid}-handle-${pt.copyIndex}`}
+						key={`${item.uid}-handle-${idx}`}
 						role="button"
 						tabIndex={0}
 						onPointerDown={(e) => handlePointerDown(e, item.uid, pt.copyIndex)}
-						onPointerMove={(e) => handlePointerMove(e, item.uid, pt.copyIndex)}
-						onPointerUp={(e) => handlePointerUp(e, item.uid, pt.copyIndex)}
-						onPointerCancel={(e) => handlePointerUp(e, item.uid, pt.copyIndex)}
+						onPointerMove={(e) => handlePointerMove(e, item.uid)}
+						onPointerUp={(e) => handlePointerUp(e, item.uid)}
+						onPointerCancel={(e) => handlePointerUp(e, item.uid)}
 						style={{
 							left: `${pt.x}%`,
 							top: `${pt.y}%`,
-							transform: `translate(-50%, -50%) scale(${item.scale})`,
+							transform: `translate(-50%, -50%) scale(${item.scale}) rotate(${pt.rotation}deg)`,
 							touchAction: 'none',
 						}}
-						className={`absolute flex h-14 w-14 items-center justify-center rounded-full border transition-all ${
-							isDraggingThis ? 'cursor-grabbing' : 'cursor-grab'
+						className={`absolute flex h-14 w-14 items-center justify-center rounded-full transition-colors ${
+							isDragging ? 'cursor-grabbing' : 'cursor-grab'
 						} ${
-							isOutside
-								? 'border-red-500 ring-2 ring-red-500 bg-red-500/20'
-								: isSelected
-									? 'border-amber-600 ring-2 ring-amber-500/80 bg-amber-300/10'
-									: 'border-stone-500/35 hover:border-amber-500/80 hover:ring-1 hover:ring-amber-400/60'
+							isBeingDeleted
+								? 'ring-2 ring-red-500/80 bg-red-500/15'
+								: isSelected && pt.isPrimary
+									? 'ring-1 ring-stone-900/25 dark:ring-amber-200/35'
+									: ''
 						}`}
-						title={
-							lang === 'en'
-								? `${item.name} — drag to move, drag outside egg to remove`
-								: `${item.name} — тягни для переміщення, за край яйця — для видалення`
-						}
+						title={`${item.name} — перетягуй по яйцю або витягни за край, щоб видалити`}
 					/>
 				));
 			})}
-
-			{draggingInfo?.isOutside && (
-				<div className="pointer-events-none absolute inset-x-3 bottom-3 rounded-xl bg-red-600/90 px-3 py-1.5 text-center text-xs font-semibold text-white shadow-md">
-					{lang === 'en' ? 'Release to remove element' : 'Відпусти, щоб видалити елемент'}
-				</div>
-			)}
 		</div>
 	);
 }

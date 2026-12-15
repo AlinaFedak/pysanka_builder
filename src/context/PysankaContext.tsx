@@ -55,7 +55,6 @@ type Action =
 	| { type: 'RESET' }
 	| { type: 'SET_SYMBOL_SCALE'; payload: number };
 
-
 const initialState: PysankaState = {
 	step: 1,
 	maxUnlockedStep: 1,
@@ -144,7 +143,11 @@ function pysankaReducer(state: PysankaState, action: Action): PysankaState {
 
 			const updatedSymbols = state.config.placedSymbols.map((sym) => {
 				const symStage: DyeStage =
-					!sym.color || sym.color === 'white' || sym.color === 'brown' || sym.color === 'original'
+					!sym.color ||
+					sym.color === 'white' ||
+					sym.color === 'brown' ||
+					sym.color === 'quail' ||
+					sym.color === 'original'
 						? 'base'
 						: sym.color;
 				if (getStageIndex(symStage) > prevIdx) {
@@ -179,7 +182,7 @@ function pysankaReducer(state: PysankaState, action: Action): PysankaState {
 			const updatedSymbols =
 				state.config.mode === 'wax'
 					? state.config.placedSymbols.map((item) =>
-							item.color === 'white' || item.color === 'brown'
+							item.color === 'white' || item.color === 'brown' || item.color === 'quail'
 								? { ...item, color: getWaxSymbolColor('base', action.payload, nextColor) }
 								: item
 						)
@@ -200,7 +203,7 @@ function pysankaReducer(state: PysankaState, action: Action): PysankaState {
 			const updatedSymbols =
 				state.config.mode === 'wax'
 					? state.config.placedSymbols.map((item) =>
-							item.color === 'white' || item.color === 'brown'
+							item.color === 'white' || item.color === 'brown' || item.color === 'quail'
 								? { ...item, color: getWaxSymbolColor('base', state.config.species, action.payload) }
 								: item
 						)
@@ -410,7 +413,6 @@ function pysankaReducer(state: PysankaState, action: Action): PysankaState {
 				},
 			};
 		}
-
 
 		case 'REMOVE_SELECTED': {
 			if (!state.selectedUid) return state;

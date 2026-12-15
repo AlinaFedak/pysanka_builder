@@ -2,12 +2,15 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { usePreferences } from '@/context/PreferencesContext';
+import { useAuth } from '@/context/AuthContext';
 
 export function Navbar() {
 	const pathname = usePathname();
+	const router = useRouter();
 	const { lang, setLang, theme, toggleTheme } = usePreferences();
+	const { user, displayName, loading, signOut } = useAuth();
 
 	const navLinks = [
 		{ href: '/', labelUk: 'Головна', labelEn: 'Home' },
@@ -48,6 +51,7 @@ export function Navbar() {
 						);
 					})}
 
+					{/* Слайдер вибору мови UA / EN */}
 					<button
 						type="button"
 						role="switch"
@@ -78,6 +82,7 @@ export function Navbar() {
 						</span>
 					</button>
 
+					{/* Слайдер вибору теми ☀️ / 🌙 */}
 					<button
 						type="button"
 						role="switch"
@@ -107,6 +112,45 @@ export function Navbar() {
 							🌙
 						</span>
 					</button>
+
+					{/* Кнопка профілю / входу */}
+					{!loading &&
+						(user ? (
+							<div className="ml-1 flex items-center gap-1.5">
+								<Link
+									href="/auth"
+									className="flex items-center gap-1.5 rounded-xl border border-amber-300/80 bg-amber-50/90 px-2.5 py-1.5 text-xs font-bold text-amber-950 transition hover:bg-amber-100 dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-200 dark:hover:bg-amber-900/50"
+									title={user.email || ''}
+								>
+									<span className="flex h-4 w-4 items-center justify-center rounded-full bg-amber-700 text-[10px] font-extrabold text-white">
+										{(displayName || 'U').charAt(0).toUpperCase()}
+									</span>
+									<span className="max-w-[90px] truncate">{displayName}</span>
+								</Link>
+
+								<button
+									type="button"
+									onClick={async () => {
+										await signOut();
+										router.push('/');
+									}}
+									className="rounded-xl border border-stone-200 px-2.5 py-1.5 text-xs font-semibold text-stone-600 transition hover:border-red-300 hover:bg-red-50 hover:text-red-700 dark:border-stone-700 dark:text-stone-300 dark:hover:border-red-800 dark:hover:bg-red-950/40 dark:hover:text-red-300"
+								>
+									{lang === 'en' ? 'Out' : 'Вийти'}
+								</button>
+							</div>
+						) : (
+							<Link
+								href="/auth"
+								className={`ml-1 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+									pathname === '/auth'
+										? 'border-amber-700 bg-amber-700 text-white'
+										: 'border-amber-600/70 text-amber-900 hover:bg-amber-50 dark:border-amber-500/70 dark:text-amber-300 dark:hover:bg-[#38332e]'
+								}`}
+							>
+								{lang === 'en' ? 'Sign In' : 'Увійти'}
+							</Link>
+						))}
 				</div>
 			</nav>
 		</header>
