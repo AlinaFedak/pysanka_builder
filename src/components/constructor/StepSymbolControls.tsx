@@ -78,7 +78,7 @@ export function StepSymbolControls({ onBack, onFinish }: StepSymbolControlsProps
 		<div className="space-y-5">
 			<div>
 				<h2 className="text-lg font-bold text-stone-800 dark:text-stone-100">
-					{lang === 'en' ? '3. Add Symbols' : '3. Додати символи'}
+					{lang === 'en' ? '4. Add Symbols' : '4. Додати символи'}
 				</h2>
 
 				{loading && (
@@ -94,7 +94,7 @@ export function StepSymbolControls({ onBack, onFinish }: StepSymbolControlsProps
 				)}
 
 				{!loading && !error && (
-					<div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+					<div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
 						{symbols.map((sym) => {
 							const displayTitle = getConstructorSymbolName(
 								sym.id,
@@ -107,16 +107,16 @@ export function StepSymbolControls({ onBack, onFinish }: StepSymbolControlsProps
 									key={sym.id}
 									type="button"
 									onClick={() => dispatch({ type: 'ADD_SYMBOL', payload: sym })}
-									className="flex items-center gap-2.5 rounded-xl border border-stone-200 bg-white px-3 py-3 text-left transition hover:border-amber-500 hover:bg-amber-50/50 active:scale-[0.98] dark:border-stone-700 dark:bg-stone-800 dark:hover:border-amber-500 dark:hover:bg-stone-700/70"
+									className="flex h-full w-full items-center justify-start gap-2 rounded-xl border border-stone-200 bg-white px-2.5 py-2.5 text-left transition hover:border-amber-500 hover:bg-amber-50/50 active:scale-[0.98] dark:border-stone-700 dark:bg-stone-800 dark:hover:border-amber-500 dark:hover:bg-stone-700/70"
 								>
-									<span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-200/70 bg-[#f5efe6] p-1">
+									<span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-amber-200/70 bg-[#f5efe6] p-1">
 										<img
 											src={sym.imageUrl}
 											alt={displayTitle}
 											className="h-full w-full object-contain"
 										/>
 									</span>
-									<span className="text-sm font-semibold leading-snug text-stone-900 dark:text-stone-100">
+									<span className="text-xs font-semibold leading-tight text-stone-900 dark:text-stone-100">
 										{displayTitle}
 									</span>
 								</button>
@@ -307,7 +307,7 @@ export function StepSymbolControls({ onBack, onFinish }: StepSymbolControlsProps
 				<p className="text-sm leading-relaxed text-stone-600 dark:text-stone-300">
 					{lang === 'en'
 						? 'Tap a symbol above to place it. Drag any copy directly on the egg, or drag outside the egg to remove.'
-						: 'Натисніть на символ вище, щоб додати його. Перетягуйте будь-яку копію по яйцю, або витягніть за край яйця, щоб видалити.'}
+						: 'Натисни на символ вище, щоб додати його. Перетягуй будь-яку копію по яйцю, або витягни за край яйця, щоб видалити.'}
 				</p>
 			)}
 
