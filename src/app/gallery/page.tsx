@@ -2,13 +2,13 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { SavedPysanka, SymbolItem } from '@/types/pysanka';
-import symbolsData from '@/data/symbols.json';
+import { SavedPysanka } from '@/types/pysanka';
 import { getSymmetryPositions } from '@/utils/symmetry';
 import { getEffectiveShellDyeHex, getSymbolHex } from '@/utils/colors';
 import { usePreferences } from '@/context/PreferencesContext';
 import { useAuth } from '@/context/AuthContext';
 import { mapRowToPysanka, supabase } from '@/lib/supabase';
+import { AiDecodeModal } from '@/components/gallery/AiDecodeModal';
 
 const SPECIES_LABELS: Record<string, { uk: string; en: string }> = {
 	chicken: { uk: 'Куряче', en: 'Chicken' },
@@ -39,10 +39,7 @@ function loadHtmlImage(src: string): Promise<HTMLImageElement | null> {
 	});
 }
 
-function traceEggFallbackPath(
-	ctx: CanvasRenderingContext2D,
-	species: SavedPysanka['species']
-) {
+function traceEggFallbackPath(ctx: CanvasRenderingContext2D, species: SavedPysanka['species']) {
 	ctx.beginPath();
 	if (species === 'quail') {
 		ctx.moveTo(400, 180);
@@ -82,25 +79,26 @@ async function exportPysankaToPng(item: SavedPysanka) {
 
 	const eggImg = await loadHtmlImage(eggSrc);
 
-	const maskCanvas = document.createElement('canvas');
-	maskCanvas.width = width;
-	maskCanvas.height = height;
-	const mCtx = maskCanvas.getContext('2d');
-	if (!mCtx) return;
-
 	if (eggImg) {
-		mCtx.drawImage(eggImg, 0, 0, width, height);
+		ctx.drawImage(eggImg, 0, 0, width, height);
 	} else {
-		traceEggFallbackPath(mCtx, item.species);
-		mCtx.fillStyle = item.color === 'brown' ? '#b58054' : '#f4efe6';
-		mCtx.fill();
+		ctx.save();
+		traceEggFallbackPath(ctx, item.species);
+		ctx.fillStyle =
+			item.species === 'quail'
+				? '#dcd3c1'
+				: item.color === 'brown'
+					? '#c88a55'
+					: '#faf7f2';
+		ctx.fill();
+		ctx.restore();
 	}
 
-	const overlayCanvas = document.createElement('canvas');
-	overlayCanvas.width = width;
-	overlayCanvas.height = height;
-	const oCtx = overlayCanvas.getContext('2d');
-	if (!oCtx) return;
+	const offscreen = document.createElement('canvas');
+	offscreen.width = width;
+	offscreen.height = height;
+	const octx = offscreen.getContext('2d');
+	if (!octx) return;
 
 	const shellDyeHex = getEffectiveShellDyeHex(
 		item.dyeStage || 'base',
@@ -109,31 +107,30 @@ async function exportPysankaToPng(item: SavedPysanka) {
 	);
 
 	if (shellDyeHex) {
-		oCtx.save();
-		oCtx.globalAlpha = 0.75;
-		oCtx.fillStyle = shellDyeHex;
-		oCtx.fillRect(0, 0, width, height);
-		oCtx.restore();
+		octx.save();
+		octx.globalAlpha = 0.75;
+		octx.fillStyle = shellDyeHex;
+		octx.fillRect(0, 0, width, height);
+		octx.restore();
 	}
 
 	if (item.structure !== 'freestyle' && item.divider) {
 		const gridImg = await loadHtmlImage(`/assets/grids/${item.structure}-${item.divider}.png`);
 		if (gridImg) {
-			oCtx.drawImage(gridImg, 0, 0, width, height);
+			octx.drawImage(gridImg, 0, 0, width, height);
 		}
 	}
 
 	const uniqueUrls = Array.from(new Set(item.placedSymbols.map((s) => s.imageUrl)));
-	const symbolImageMap = new Map<string, HTMLImageElement | null>();
+	const imageCache = new Map<string, HTMLImageElement | null>();
 	await Promise.all(
 		uniqueUrls.map(async (url) => {
-			const img = await loadHtmlImage(url);
-			symbolImageMap.set(url, img);
+			imageCache.set(url, await loadHtmlImage(url));
 		})
 	);
 
 	for (const sym of item.placedSymbols) {
-		const symImg = symbolImageMap.get(sym.imageUrl);
+		const symImg = imageCache.get(sym.imageUrl);
 		if (!symImg) continue;
 
 		const symMode = sym.symmetry ?? item.symmetry ?? 'none';
@@ -147,58 +144,60 @@ async function exportPysankaToPng(item: SavedPysanka) {
 		);
 		const tintHex = getSymbolHex(sym.color);
 
-		let tintedCanvas: HTMLCanvasElement | null = null;
+		let drawSource: CanvasImageSource = symImg;
 		if (tintHex) {
-			tintedCanvas = document.createElement('canvas');
-			tintedCanvas.width = 256;
-			tintedCanvas.height = 256;
-			const tCtx = tintedCanvas.getContext('2d');
-			if (tCtx) {
-				tCtx.drawImage(symImg, 0, 0, 256, 256);
-				tCtx.globalCompositeOperation = 'source-in';
-				tCtx.fillStyle = tintHex;
-				tCtx.fillRect(0, 0, 256, 256);
+			const tintCanvas = document.createElement('canvas');
+			tintCanvas.width = 160;
+			tintCanvas.height = 160;
+			const tctx = tintCanvas.getContext('2d');
+			if (tctx) {
+				tctx.drawImage(symImg, 0, 0, 160, 160);
+				tctx.globalCompositeOperation = 'source-in';
+				tctx.fillStyle = tintHex;
+				tctx.fillRect(0, 0, 160, 160);
+				drawSource = tintCanvas;
 			}
 		}
 
 		for (const pt of points) {
-			const px = (pt.x / 100) * width;
-			const py = (pt.y / 100) * height;
-			const drawSize = 110 * sym.scale;
-
-			oCtx.save();
-			oCtx.translate(px, py);
-			oCtx.rotate((pt.rotation * Math.PI) / 180);
-			oCtx.drawImage(
-				tintedCanvas || symImg,
-				-drawSize / 2,
-				-drawSize / 2,
-				drawSize,
-				drawSize
-			);
-			oCtx.restore();
+			octx.save();
+			octx.translate((pt.x / 100) * width, (pt.y / 100) * height);
+			octx.rotate((pt.rotation * Math.PI) / 180);
+			octx.scale(sym.scale, sym.scale);
+			octx.shadowColor = 'rgba(41, 37, 36, 0.55)';
+			octx.shadowBlur = 2;
+			const size = 128;
+			octx.drawImage(drawSource, -size / 2, -size / 2, size, size);
+			octx.restore();
 		}
 	}
 
-	oCtx.globalCompositeOperation = 'destination-in';
-	oCtx.drawImage(maskCanvas, 0, 0);
+	if (eggImg) {
+		octx.globalCompositeOperation = 'destination-in';
+		octx.drawImage(eggImg, 0, 0, width, height);
+	} else {
+		octx.globalCompositeOperation = 'destination-in';
+		traceEggFallbackPath(octx, item.species);
+		octx.fill();
+	}
 
-	ctx.drawImage(maskCanvas, 0, 0);
-	ctx.drawImage(overlayCanvas, 0, 0);
+	ctx.drawImage(offscreen, 0, 0);
 
 	const link = document.createElement('a');
-	const safeName = item.title.trim().replace(/[^a-zA-Zа-яА-ЯіІїЇєЄґҐ0-9_-]+/g, '_') || 'pysanka';
+	const safeName = (item.title || 'pysanka').replace(/[^\p{L}\p{N}_-]+/gu, '_');
 	link.download = `${safeName}.png`;
 	link.href = canvas.toDataURL('image/png');
 	link.click();
 }
 
-function PysankaRenderPreview({
+function PysankaArtwork({
 	item,
 	sizeClass = 'w-44',
+	symbolScaleFactor = 0.55,
 }: {
 	item: SavedPysanka;
 	sizeClass?: string;
+	symbolScaleFactor?: number;
 }) {
 	const eggSrc =
 		item.species === 'quail'
@@ -227,11 +226,9 @@ function PysankaRenderPreview({
 		maskPosition: 'center',
 	};
 
-	const scaleFactor = sizeClass === 'w-64' ? 0.8 : 0.55;
-
 	return (
 		<div
-			className={`relative mx-auto aspect-[4/5] ${sizeClass} overflow-hidden rounded-2xl bg-amber-50/60 dark:bg-stone-800/80`}
+			className={`relative mx-auto aspect-[4/5] ${sizeClass} overflow-hidden rounded-xl bg-amber-50/50 dark:bg-stone-800/70`}
 		>
 			<img
 				src={eggSrc}
@@ -279,7 +276,7 @@ function PysankaRenderPreview({
 							style={{
 								left: `${pt.x}%`,
 								top: `${pt.y}%`,
-								transform: `translate(-50%, -50%) scale(${sym.scale * scaleFactor}) rotate(${pt.rotation}deg)`,
+								transform: `translate(-50%, -50%) scale(${sym.scale * symbolScaleFactor}) rotate(${pt.rotation}deg)`,
 								filter:
 									'drop-shadow(0.7px 0 0 rgba(41,37,36,0.65)) drop-shadow(-0.7px 0 0 rgba(41,37,36,0.65))',
 							}}
@@ -325,17 +322,16 @@ export default function GalleryPage() {
 	const [pysanky, setPysanky] = useState<SavedPysanka[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
-	const [filterMine, setFilterMine] = useState(false);
+	const [filterMode, setFilterMode] = useState<'all' | 'mine'>('all');
 
 	const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 	const [renamingId, setRenamingId] = useState<string | null>(null);
 	const [renameValue, setRenameValue] = useState<string>('');
 	const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-	// Модалка огляду писанки (при кліку на картку або відкритті за посиланням)
 	const [previewItem, setPreviewItem] = useState<SavedPysanka | null>(null);
-	// Модалка підтвердження видалення писанки
-	const [deleteConfirmItem, setDeleteConfirmItem] = useState<SavedPysanka | null>(null);
+	const [confirmDeleteItem, setConfirmDeleteItem] = useState<SavedPysanka | null>(null);
+	const [decodingPysanka, setDecodingPysanka] = useState<SavedPysanka | null>(null);
 
 	const showToast = (msg: string) => {
 		setToastMessage(msg);
@@ -349,33 +345,46 @@ export default function GalleryPage() {
 			setLoading(true);
 			setError(null);
 			try {
-				const response = await fetch('/api/pysanky');
-				const serverItems: SavedPysanka[] = response.ok ? await response.json() : [];
+				const mergedMap = new Map<string, SavedPysanka>();
 
+				// 1. Локальні роботи
 				const localRaw = localStorage.getItem('my_pysanky');
 				const localItems: SavedPysanka[] = localRaw ? JSON.parse(localRaw) : [];
+				localItems.forEach((item) => mergedMap.set(item.id, item));
 
-				const mergedMap = new Map<string, SavedPysanka>();
-				[...localItems, ...serverItems].forEach((item) => {
-					mergedMap.set(item.id, item);
-				});
-
+				// 2. Хмарні роботи з Supabase
 				if (supabase) {
-					const { data: cloudRows } = await supabase
+					const { data: rows } = await supabase
 						.from('pysanky')
 						.select('*')
 						.order('created_at', { ascending: false });
 
-					if (Array.isArray(cloudRows)) {
-						cloudRows.forEach((row) => {
+					if (rows) {
+						rows.forEach((row) => {
 							const mapped = mapRowToPysanka(row);
 							mergedMap.set(mapped.id, mapped);
 						});
 					}
 				}
 
+				// 3. Резервний серверний API
+				try {
+					const response = await fetch('/api/pysanky');
+					if (response.ok) {
+						const serverItems: SavedPysanka[] = await response.json();
+						serverItems.forEach((item) => {
+							if (!mergedMap.has(item.id)) {
+								mergedMap.set(item.id, item);
+							}
+						});
+					}
+				} catch {
+					// Ігноруємо, якщо API недоступний
+				}
+
+				// 4. Перехід за надісланим посиланням (?id=... або ?shared=...)
 				let sharedId: string | null = null;
-				let openedFromLinkItem: SavedPysanka | null = null;
+				let openedFromLink: SavedPysanka | null = null;
 
 				if (typeof window !== 'undefined') {
 					const params = new URLSearchParams(window.location.search);
@@ -383,7 +392,7 @@ export default function GalleryPage() {
 
 					if (sharedId) {
 						if (mergedMap.has(sharedId)) {
-							openedFromLinkItem = mergedMap.get(sharedId) || null;
+							openedFromLink = mergedMap.get(sharedId) || null;
 						} else if (supabase) {
 							const { data: sharedRow } = await supabase
 								.from('pysanky')
@@ -394,7 +403,7 @@ export default function GalleryPage() {
 							if (sharedRow) {
 								const mapped = mapRowToPysanka(sharedRow);
 								mergedMap.set(mapped.id, mapped);
-								openedFromLinkItem = mapped;
+								openedFromLink = mapped;
 							}
 						}
 					}
@@ -407,8 +416,10 @@ export default function GalleryPage() {
 							if (sharedPysanka && sharedPysanka.id) {
 								if (!mergedMap.has(sharedPysanka.id)) {
 									mergedMap.set(sharedPysanka.id, sharedPysanka);
+									const updatedLocal = [sharedPysanka, ...localItems];
+									localStorage.setItem('my_pysanky', JSON.stringify(updatedLocal));
 								}
-								openedFromLinkItem = sharedPysanka;
+								openedFromLink = sharedPysanka;
 							}
 						} catch {
 							// Ігноруємо некоректний параметр shared
@@ -420,11 +431,10 @@ export default function GalleryPage() {
 				if (sharedId) {
 					allItems.sort((a, b) => (a.id === sharedId ? -1 : b.id === sharedId ? 1 : 0));
 				}
-
 				setPysanky(allItems);
 
-				if (openedFromLinkItem) {
-					setPreviewItem(openedFromLinkItem);
+				if (openedFromLink) {
+					setPreviewItem(openedFromLink);
 				}
 			} catch (err) {
 				setError(err instanceof Error ? err.message : 'Не вдалося завантажити галерею');
@@ -443,9 +453,9 @@ export default function GalleryPage() {
 		return () => window.removeEventListener('click', closeMenu);
 	}, [openMenuId]);
 
-	const canModify = (item: SavedPysanka) => {
+	const isOwnerOf = (item: SavedPysanka) => {
 		if (!item.userId) return true;
-		return Boolean(user && user.id === item.userId);
+		return Boolean(user && item.userId === user.id);
 	};
 
 	const startRename = (item: SavedPysanka) => {
@@ -491,7 +501,7 @@ export default function GalleryPage() {
 				body: JSON.stringify({ title: trimmed }),
 			});
 		} catch {
-			// Ігноруємо, якщо запис існує лише в localStorage / Supabase
+			// Ігноруємо
 		}
 
 		showToast(lang === 'en' ? 'Name updated!' : 'Назву змінено!');
@@ -538,46 +548,36 @@ export default function GalleryPage() {
 		showToast(lang === 'en' ? 'PNG downloaded!' : 'PNG-зображення завантажено!');
 	};
 
-	async function confirmDeletePysanka() {
-		if (!deleteConfirmItem) return;
-		const target = deleteConfirmItem;
-		setDeleteConfirmItem(null);
-
+	async function executeDelete(id: string) {
 		try {
-			await fetch(`/api/pysanky/${target.id}`, { method: 'DELETE' });
-
-			if (supabase && user && target.userId === user.id) {
-				await supabase
-					.from('pysanky')
-					.delete()
-					.eq('id', target.id)
-					.eq('user_id', user.id);
+			if (supabase && user) {
+				await supabase.from('pysanky').delete().eq('id', id).eq('user_id', user.id);
 			}
 
-			setPysanky((prev) => prev.filter((item) => item.id !== target.id));
-			if (previewItem?.id === target.id) {
-				setPreviewItem(null);
-			}
+			await fetch(`/api/pysanky/${id}`, { method: 'DELETE' }).catch(() => null);
+
+			setPysanky((prev) => prev.filter((item) => item.id !== id));
+			setPreviewItem((prev) => (prev?.id === id ? null : prev));
 
 			const localRaw = localStorage.getItem('my_pysanky');
 			if (localRaw) {
 				const localItems: SavedPysanka[] = JSON.parse(localRaw);
-				const updated = localItems.filter((item) => item.id !== target.id);
+				const updated = localItems.filter((item) => item.id !== id);
 				localStorage.setItem('my_pysanky', JSON.stringify(updated));
 			}
 
 			showToast(lang === 'en' ? 'Pysanka deleted' : 'Писанку видалено');
 		} catch {
-			showToast(
-				lang === 'en' ? 'Failed to delete pysanka' : 'Не вдалося видалити писанку'
-			);
+			alert(lang === 'en' ? 'Failed to delete pysanka' : 'Не вдалося видалити писанку');
+		} finally {
+			setConfirmDeleteItem(null);
 		}
 	}
 
 	const visiblePysanky =
-		filterMine && user ? pysanky.filter((item) => item.userId === user.id) : pysanky;
-
-	const allSymbolsCatalog = symbolsData as SymbolItem[];
+		filterMode === 'mine' && user
+			? pysanky.filter((item) => item.userId === user.id)
+			: pysanky;
 
 	return (
 		<main className="min-h-screen bg-amber-50/30 py-6 dark:bg-stone-950">
@@ -595,19 +595,19 @@ export default function GalleryPage() {
 						</h1>
 						<p className="mt-1 text-sm text-stone-600 dark:text-stone-400">
 							{lang === 'en'
-								? 'Click any card to inspect the design in full detail'
-								: 'Натисніть на картку, щоб детально оглянути писанку'}
+								? 'Saved works and traditional ornament designs'
+								: 'Збережені роботи та приклади традиційних розписів'}
 						</p>
 					</div>
 
-					<div className="flex flex-wrap items-center gap-2">
+					<div className="flex flex-wrap items-center gap-2.5">
 						{user && (
 							<div className="flex rounded-xl border border-stone-200 bg-white p-1 text-xs font-semibold dark:border-stone-700 dark:bg-stone-900">
 								<button
 									type="button"
-									onClick={() => setFilterMine(false)}
+									onClick={() => setFilterMode('all')}
 									className={`rounded-lg px-3 py-1.5 transition ${
-										!filterMine
+										filterMode === 'all'
 											? 'bg-amber-700 text-white'
 											: 'text-stone-600 hover:text-stone-900 dark:text-stone-300'
 									}`}
@@ -616,9 +616,9 @@ export default function GalleryPage() {
 								</button>
 								<button
 									type="button"
-									onClick={() => setFilterMine(true)}
+									onClick={() => setFilterMode('mine')}
 									className={`rounded-lg px-3 py-1.5 transition ${
-										filterMine
+										filterMode === 'mine'
 											? 'bg-amber-700 text-white'
 											: 'text-stone-600 hover:text-stone-900 dark:text-stone-300'
 									}`}
@@ -653,7 +653,7 @@ export default function GalleryPage() {
 					<div className="mt-8 rounded-2xl border border-stone-200 bg-white p-10 text-center dark:border-stone-800 dark:bg-stone-900">
 						<p className="text-sm text-stone-600 dark:text-stone-400">
 							{lang === 'en'
-								? 'There are no pysanky in this view yet.'
+								? 'There are no pysanky in the gallery yet.'
 								: 'У галереї поки немає жодної писанки.'}
 						</p>
 						<Link
@@ -670,19 +670,14 @@ export default function GalleryPage() {
 						{visiblePysanky.map((item) => {
 							const isMenuOpen = openMenuId === item.id;
 							const isRenaming = renamingId === item.id;
-							const editable = canModify(item);
+							const canManage = isOwnerOf(item);
 
 							return (
 								<article
 									key={item.id}
-									onClick={() => {
-										if (!isRenaming) {
-											setPreviewItem(item);
-										}
-									}}
-									className="group relative flex cursor-pointer flex-col justify-between rounded-2xl border border-stone-200 bg-white p-4 shadow-sm transition hover:border-amber-400 hover:shadow-md dark:border-stone-800 dark:bg-[#24201d] dark:hover:border-amber-600/70"
+									onClick={() => setPreviewItem(item)}
+									className="relative flex cursor-pointer flex-col justify-between rounded-2xl border border-stone-200 bg-white p-4 shadow-sm transition hover:border-amber-300 hover:shadow-md dark:border-stone-800 dark:bg-[#24201d] dark:hover:border-amber-700/70"
 								>
-									{/* Меню трьох крапок справа вгорі картки */}
 									<div
 										className="absolute right-3 top-3 z-20"
 										onClick={(e) => e.stopPropagation()}
@@ -693,30 +688,30 @@ export default function GalleryPage() {
 											aria-label={lang === 'en' ? 'Card actions' : 'Дії з карткою'}
 											className="flex h-8 w-8 items-center justify-center rounded-full border border-stone-200/80 bg-white/90 text-stone-600 shadow-sm transition hover:border-amber-400 hover:text-stone-900 dark:border-stone-700 dark:bg-stone-800/90 dark:text-stone-300 dark:hover:border-amber-500 dark:hover:text-white"
 										>
-											<svg
-												viewBox="0 0 20 20"
-												fill="currentColor"
-												className="h-4 w-4"
-											>
+											<svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4">
 												<path d="M10 3a1.5 1.5 0 110 3 1.5 1.5 0 010-3zm0 5.5a1.5 1.5 0 110 3 1.5 1.5 0 010-3zm0 5.5a1.5 1.5 0 110 3 1.5 1.5 0 010-3z" />
 											</svg>
 										</button>
 
 										{isMenuOpen && (
-											<div className="absolute right-0 mt-1.5 w-48 overflow-hidden rounded-xl border border-stone-200 bg-white py-1 text-xs shadow-lg dark:border-stone-700 dark:bg-stone-800">
+											<div className="absolute right-0 mt-1.5 w-52 overflow-hidden rounded-xl border border-stone-200 bg-white py-1 text-xs shadow-lg dark:border-stone-700 dark:bg-stone-800">
 												<button
 													type="button"
 													onClick={() => {
 														setOpenMenuId(null);
-														setPreviewItem(item);
+														setDecodingPysanka(item);
 													}}
-													className="flex w-full items-center gap-2 px-3 py-2 text-left font-medium text-stone-700 transition hover:bg-amber-50 hover:text-amber-900 dark:text-stone-200 dark:hover:bg-stone-700"
+													className="flex w-full items-center gap-2 px-3 py-2 text-left font-semibold text-amber-800 transition hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-stone-700"
 												>
-													<span>👁</span>
-													<span>{lang === 'en' ? 'Inspect' : 'Оглянути'}</span>
+													<span>✨</span>
+													<span>
+														{lang === 'en'
+															? 'Decode pysanka'
+															: 'Розшифрувати писанку'}
+													</span>
 												</button>
 
-												{editable && (
+												{canManage && (
 													<button
 														type="button"
 														onClick={() => startRename(item)}
@@ -768,7 +763,7 @@ export default function GalleryPage() {
 									</div>
 
 									<div>
-										<PysankaRenderPreview item={item} sizeClass="w-44" />
+										<PysankaArtwork item={item} sizeClass="w-44" symbolScaleFactor={0.55} />
 
 										{isRenaming ? (
 											<div
@@ -795,7 +790,7 @@ export default function GalleryPage() {
 												</button>
 											</div>
 										) : (
-											<h2 className="mt-4 text-base font-bold text-stone-900 group-hover:text-amber-800 dark:text-stone-100 dark:group-hover:text-amber-300">
+											<h2 className="mt-4 text-base font-bold text-stone-900 dark:text-stone-100">
 												{item.title}
 											</h2>
 										)}
@@ -823,12 +818,11 @@ export default function GalleryPage() {
 										</div>
 									</div>
 
-									{/* Нижня панель дій */}
 									<div
 										className="mt-4 flex items-center justify-between gap-2 border-t border-stone-100 pt-3 dark:border-stone-800"
 										onClick={(e) => e.stopPropagation()}
 									>
-										{editable ? (
+										{canManage ? (
 											<>
 												<Link
 													href={`/create?edit=${item.id}`}
@@ -839,29 +833,20 @@ export default function GalleryPage() {
 
 												<button
 													type="button"
-													onClick={() => setDeleteConfirmItem(item)}
+													onClick={() => setConfirmDeleteItem(item)}
 													className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-600 transition hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
 												>
 													{lang === 'en' ? 'Delete' : 'Видалити'}
 												</button>
 											</>
 										) : (
-											<>
-												<button
-													type="button"
-													onClick={() => setPreviewItem(item)}
-													className="rounded-xl bg-amber-700 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-amber-800"
-												>
-													{lang === 'en' ? 'View' : 'Оглянути'}
-												</button>
-
-												<Link
-													href={`/create?copy=${item.id}`}
-													className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-stone-800"
-												>
-													{lang === 'en' ? 'Copy' : 'Копіювати'}
-												</Link>
-											</>
+											<button
+												type="button"
+												onClick={() => setPreviewItem(item)}
+												className="rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-1.5 text-xs font-semibold text-stone-700 transition hover:border-amber-400 hover:text-amber-900 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-200"
+											>
+												{lang === 'en' ? 'View' : 'Оглянути'}
+											</button>
 										)}
 									</div>
 								</article>
@@ -871,197 +856,127 @@ export default function GalleryPage() {
 				)}
 			</div>
 
-			{/* Екран огляду писанки (модальне вікно при кліку на картку або відкритті за посиланням) */}
 			{previewItem && (
 				<div
+					className="fixed inset-0 z-40 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
 					onClick={() => setPreviewItem(null)}
-					className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
 				>
 					<div
+						className="w-full max-w-md rounded-2xl border border-stone-200 bg-white p-6 shadow-xl dark:border-stone-700 dark:bg-stone-900"
 						onClick={(e) => e.stopPropagation()}
-						className="relative max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-stone-200 bg-white p-6 shadow-2xl sm:p-8 dark:border-stone-700 dark:bg-[#24201d]"
 					>
-						<button
-							type="button"
-							onClick={() => setPreviewItem(null)}
-							aria-label={lang === 'en' ? 'Close' : 'Закрити'}
-							className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full border border-stone-200 bg-stone-50 text-stone-600 transition hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-300"
-						>
-							✕
-						</button>
-
-						<div className="grid grid-cols-1 items-center gap-6 md:grid-cols-2">
-							<div className="rounded-2xl border border-amber-200/70 bg-amber-50/40 p-4 dark:border-stone-700 dark:bg-stone-900/60">
-								<PysankaRenderPreview item={previewItem} sizeClass="w-64" />
+						<div className="flex items-start justify-between gap-3">
+							<div>
+								<h2 className="text-lg font-bold text-stone-900 dark:text-stone-100">
+									{previewItem.title}
+								</h2>
+								<p className="text-xs text-stone-500 dark:text-stone-400">
+									{lang === 'en' ? 'Author:' : 'Автор:'} {previewItem.author}
+								</p>
 							</div>
+							<button
+								type="button"
+								onClick={() => setPreviewItem(null)}
+								className="rounded-lg px-2 py-1 text-sm text-stone-500 hover:bg-stone-100 dark:hover:bg-stone-800"
+							>
+								✕
+							</button>
+						</div>
 
-							<div className="space-y-4">
-								<div>
-									<span className="inline-block rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-950 dark:bg-amber-900/50 dark:text-amber-200">
-										{lang === 'en' ? 'Pysanka Preview' : 'Огляд писанки'}
-									</span>
-									<h2 className="mt-2 text-2xl font-extrabold text-stone-900 dark:text-stone-100">
-										{previewItem.title}
-									</h2>
-									<p className="mt-1 text-sm text-stone-600 dark:text-stone-300">
-										{lang === 'en' ? 'Author:' : 'Автор:'}{' '}
-										<strong>{previewItem.author}</strong>
-									</p>
-								</div>
+						<div className="mt-4">
+							<PysankaArtwork item={previewItem} sizeClass="w-56" symbolScaleFactor={0.7} />
+						</div>
 
-								<div className="space-y-2 rounded-2xl border border-stone-200 bg-stone-50/80 p-3.5 text-sm dark:border-stone-700 dark:bg-stone-800/70">
-									<div className="flex justify-between">
-										<span className="text-stone-500 dark:text-stone-400">
-											{lang === 'en' ? 'Egg type:' : 'Основа:'}
-										</span>
-										<span className="font-semibold text-stone-900 dark:text-stone-100">
-											{SPECIES_LABELS[previewItem.species]?.[lang] || previewItem.species}
-											{previewItem.species !== 'quail' && previewItem.color
-												? `, ${COLOR_LABELS[previewItem.color]?.[lang] || previewItem.color}`
-												: ''}
-										</span>
-									</div>
-									<div className="flex justify-between">
-										<span className="text-stone-500 dark:text-stone-400">
-											{lang === 'en' ? 'Grid:' : 'Поділ:'}
-										</span>
-										<span className="font-semibold text-stone-900 dark:text-stone-100">
-											{STRUCTURE_LABELS[previewItem.structure]?.[lang] ||
-												previewItem.structure}
-										</span>
-									</div>
-									<div className="flex justify-between">
-										<span className="text-stone-500 dark:text-stone-400">
-											{lang === 'en' ? 'Elements placed:' : 'Елементів:'}
-										</span>
-										<span className="font-semibold text-stone-900 dark:text-stone-100">
-											{previewItem.placedSymbols.length}
-										</span>
-									</div>
-								</div>
+						<div className="mt-4 flex flex-wrap justify-center gap-1.5 text-xs">
+							<span className="rounded-full border border-stone-200 bg-stone-100 px-2.5 py-0.5 text-stone-700 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-300">
+								{SPECIES_LABELS[previewItem.species]?.[lang] || previewItem.species}
+							</span>
+							{previewItem.species !== 'quail' && previewItem.color && (
+								<span className="rounded-full border border-stone-200 bg-stone-100 px-2.5 py-0.5 text-stone-700 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-300">
+									{COLOR_LABELS[previewItem.color]?.[lang] || previewItem.color}
+								</span>
+							)}
+							<span className="rounded-full border border-stone-200 bg-stone-100 px-2.5 py-0.5 text-stone-700 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-300">
+								{STRUCTURE_LABELS[previewItem.structure]?.[lang] || previewItem.structure}
+							</span>
+						</div>
 
-								{previewItem.placedSymbols.length > 0 && (
-									<div>
-										<span className="block text-xs font-semibold uppercase tracking-wide text-stone-500 dark:text-stone-400">
-											{lang === 'en' ? 'Symbols used:' : 'Використані символи:'}
-										</span>
-										<div className="mt-1.5 flex flex-wrap gap-1.5">
-											{Array.from(
-												new Set(previewItem.placedSymbols.map((s) => s.symbolId))
-											).map((symId) => {
-												const meta = allSymbolsCatalog.find((m) => m.id === symId);
-												const label = meta
-													? lang === 'en'
-														? meta.nameEn || meta.name
-														: meta.name
-													: symId;
+						<div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+							<button
+								type="button"
+								onClick={() => {
+									const target = previewItem;
+									setPreviewItem(null);
+									setDecodingPysanka(target);
+								}}
+								className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-200"
+							>
+								✨ {lang === 'en' ? 'Decode pysanka' : 'Розшифрувати писанку'}
+							</button>
 
-												return (
-													<Link
-														key={symId}
-														href={`/symbols/${symId}`}
-														className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-950 transition hover:bg-amber-100 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200"
-													>
-														{label}
-													</Link>
-												);
-											})}
-										</div>
-									</div>
-								)}
+							{isOwnerOf(previewItem) && (
+								<Link
+									href={`/create?edit=${previewItem.id}`}
+									className="rounded-xl bg-amber-700 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-amber-800"
+								>
+									{lang === 'en' ? 'Edit' : 'Редагувати'}
+								</Link>
+							)}
 
-								<div className="flex flex-col gap-2 pt-2">
-									{canModify(previewItem) && (
-										<Link
-											href={`/create?edit=${previewItem.id}`}
-											className="w-full rounded-xl bg-amber-700 py-2.5 text-center text-sm font-semibold text-white transition hover:bg-amber-800"
-										>
-											{lang === 'en'
-												? 'Edit in Builder ➔'
-												: 'Редагувати в конструкторі ➔'}
-										</Link>
-									)}
-
-									<Link
-										href={`/create?copy=${previewItem.id}`}
-										className="w-full rounded-xl border border-amber-300 bg-amber-50 py-2.5 text-center text-sm font-semibold text-amber-950 transition hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
-									>
-										{lang === 'en'
-											? 'Copy Design to My Builder'
-											: 'Скопіювати собі в конструктор'}
-									</Link>
-
-									<div className="grid grid-cols-2 gap-2">
-										<button
-											type="button"
-											onClick={() => handleShare(previewItem)}
-											className="rounded-xl border border-stone-300 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800"
-										>
-											{lang === 'en' ? '↗ Share Link' : '↗ Поділитись'}
-										</button>
-										<button
-											type="button"
-											onClick={() => handleDownloadPng(previewItem)}
-											className="rounded-xl border border-stone-300 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800"
-										>
-											{lang === 'en' ? '↓ Download PNG' : '↓ Завантажити PNG'}
-										</button>
-									</div>
-								</div>
-							</div>
+							<Link
+								href={`/create?copy=${previewItem.id}`}
+								className="rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-200"
+							>
+								{lang === 'en' ? 'Copy design' : 'Копіювати'}
+							</Link>
 						</div>
 					</div>
 				</div>
 			)}
 
-			{/* Модальне вікно підтвердження видалення писанки */}
-			{deleteConfirmItem && (
+			{/* Підтвердження видалення писанки */}
+			{confirmDeleteItem && (
 				<div
-					onClick={() => setDeleteConfirmItem(null)}
-					className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+					className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+					onClick={() => setConfirmDeleteItem(null)}
 				>
 					<div
+						className="w-full max-w-sm rounded-2xl border border-stone-200 bg-white p-5 shadow-xl dark:border-stone-700 dark:bg-stone-900"
 						onClick={(e) => e.stopPropagation()}
-						className="w-full max-w-md rounded-2xl border border-stone-200 bg-white p-6 shadow-xl dark:border-stone-700 dark:bg-stone-900"
 					>
-						<h2 className="text-lg font-bold text-stone-900 dark:text-stone-100">
+						<h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
 							{lang === 'en' ? 'Delete pysanka?' : 'Видалити писанку?'}
-						</h2>
-						<p className="mt-2 text-sm leading-relaxed text-stone-600 dark:text-stone-300">
-							{lang === 'en' ? (
-								<>
-									Are you sure you want to delete{' '}
-									<strong>«{deleteConfirmItem.title}»</strong>? This action cannot
-									be undone.
-								</>
-							) : (
-								<>
-									Ви дійсно хочете видалити писанку{' '}
-									<strong>«{deleteConfirmItem.title}»</strong>? Цю дію неможливо
-									скасувати.
-								</>
-							)}
+						</h3>
+						<p className="mt-1.5 text-xs text-stone-600 dark:text-stone-400">
+							{lang === 'en'
+								? `Are you sure you want to delete "${confirmDeleteItem.title}"? This action cannot be undone.`
+								: `Ти справді хочеш видалити писанку «${confirmDeleteItem.title}»? Цю дію неможливо скасувати.`}
 						</p>
 
-						<div className="mt-5 flex justify-end gap-2.5">
+						<div className="mt-4 flex justify-end gap-2">
 							<button
 								type="button"
-								onClick={() => setDeleteConfirmItem(null)}
-								className="rounded-xl border border-stone-300 px-4 py-2.5 text-sm font-medium text-stone-700 hover:bg-stone-50 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800"
+								onClick={() => setConfirmDeleteItem(null)}
+								className="rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-200"
 							>
 								{lang === 'en' ? 'Cancel' : 'Скасувати'}
 							</button>
 							<button
 								type="button"
-								onClick={confirmDeletePysanka}
-								className="rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700"
+								onClick={() => executeDelete(confirmDeleteItem.id)}
+								className="rounded-xl bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700"
 							>
-								{lang === 'en' ? 'Yes, delete' : 'Так, видалити'}
+								{lang === 'en' ? 'Delete' : 'Так, видалити'}
 							</button>
 						</div>
 					</div>
 				</div>
 			)}
+
+			<AiDecodeModal
+				pysanka={decodingPysanka}
+				onClose={() => setDecodingPysanka(null)}
+			/>
 		</main>
 	);
 }

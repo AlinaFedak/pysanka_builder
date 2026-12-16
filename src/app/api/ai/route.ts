@@ -26,7 +26,7 @@ async function callGeminiJson<T>(prompt: string): Promise<T> {
 				body: JSON.stringify({
 					contents: [{ parts: [{ text: prompt }] }],
 					generationConfig: {
-						temperature: 0.75,
+						temperature: 0.6,
 					},
 				}),
 			}
@@ -49,7 +49,6 @@ async function callGeminiJson<T>(prompt: string): Promise<T> {
 		const errText = await response.text();
 		lastError = `Gemini API error (${response.status}): ${errText}`;
 
-		// При перевантаженні (503), ліміті (429) або відсутності моделі (404) пробуємо наступну модель
 		if (response.status === 503 || response.status === 429 || response.status === 404) {
 			await new Promise((resolve) => setTimeout(resolve, 350));
 			continue;
@@ -76,33 +75,29 @@ function buildFallbackDecoding(
 	if (lang === 'en') {
 		const names = matchedMeta.map((m) => m.nameEn || m.name).join(', ');
 		const meanings = matchedMeta
-			.map((m) => `${m.nameEn || m.name} (${m.regionEn || m.region}): ${m.meaningEn || m.meaning}`)
+			.map((m) => `${m.nameEn || m.name} (${m.regionEn || m.region}) — ${m.meaningEn || m.meaning}`)
 			.join(' ');
 
 		return {
-			headline: names
-				? `Protective talisman uniting ${names}`
-				: 'Harmonious traditional pysanka of spring renewal',
+			headline: names ? `Pysanka with ${names}` : 'Traditional spring pysanka',
 			meaning: matchedMeta.length
-				? `This composition brings together sacred motifs of Ukrainian ornament: ${meanings}\n\nThe ${pysanka.structure} division establishes rhythmic balance across the shell, turning the pysanka into a cohesive visual blessing.`
-				: `The ${pysanka.structure} geometry and warm shell palette reflect cosmic order, light, and seasonal renewal in traditional Ukrainian pysankarstvo.`,
-			wish: 'May this pysanka bring warmth, protection, and bright harmony to your home!',
+				? `Main symbols in this design: ${meanings} The ${pysanka.structure} layout keeps the pattern balanced and clear.`
+				: `The ${pysanka.structure} layout and shell colors reflect harmony, order, and spring renewal.`,
+			wish: 'Wishing you peace, good health, and warmth in your home!',
 		};
 	}
 
 	const names = matchedMeta.map((m) => m.name).join(', ');
 	const meanings = matchedMeta
-		.map((m) => `${m.name} (${m.region}): ${m.meaning}`)
+		.map((m) => `${m.name} (${m.region}) — ${m.meaning}`)
 		.join(' ');
 
 	return {
-		headline: names
-			? `Оберіг, що поєднує символи: ${names}`
-			: 'Традиційна писанка гармонії та весняного оновлення',
+		headline: names ? `Писанка зі знаками: ${names}` : 'Традиційна весняна писанка',
 		meaning: matchedMeta.length
-			? `У цій композиції переплелися давні знаки української орнаментики: ${meanings}\n\nПоділ поверхні на сектори створює ритмічну рівновагу, підсилюючи захисну й побажальну силу кожного елемента.`
-			: `Чітка геометрія поділу та гармонійна барва шкаралупи втілюють лад Всесвіту, світло та пробудження природи у традиційному писанкарстві.`,
-		wish: 'Нехай ця писанка оберігає оселю, дарує світлу радість, здоров’я та злагоду!',
+			? `Основні символи тут: ${meanings} Поділ яйця на частини робить орнамент симетричним і врівноваженим.`
+			: `Чіткий поділ яйця та поєднання кольорів символізують порядок, світло й весняне оновлення.`,
+		wish: 'Нехай ця писанка принесе у ваш дім здоров’я, тепло та злагоду!',
 	};
 }
 
@@ -127,8 +122,8 @@ export async function POST(request: Request) {
 				})
 				.join('\n');
 
-			const decodePrompt = `Ти — український етнограф і знавець символіки писанок.
-Розшифруй значення цієї писанки для користувача (мова відповіді: ${lang === 'en' ? 'англійська' : 'українська'}):
+			const decodePrompt = `Ти — знавець українських писанок, який пояснює їх значення простою, сучасною і зрозумілою мовою.
+Коротко розшифруй цю писанку для користувача (мова відповіді: ${lang === 'en' ? 'англійська' : 'українська'}):
 - Назва: "${pysanka.title}"
 - Основа яйця: ${pysanka.species}, колір шкаралупи: ${pysanka.color || 'natural speckled'}
 - Структура поділу: ${pysanka.structure}, лінія: ${pysanka.divider || 'none'}
@@ -136,11 +131,15 @@ export async function POST(request: Request) {
 - Розміщені символи:
 ${usedSymbolsDesc || '- Вільна композиція без окремих штампів'}
 
+Правила стилю:
+- Пиши просто, природно й по суті — без зайвого пафосу, складних метафор і занадто художніх описів.
+- Текст має бути лаконічним і легким для швидкого читання.
+
 Поверни суворий JSON:
 {
-  "headline": "Короткий поетичний заголовок-характеристика оберегу (1 речення)",
-  "meaning": "Детальне, тепле пояснення символіки поєднання знаків, кольорів та структури (2 невеликі абзаци, розділені \\n\\n)",
-  "wish": "Коротке щире побажання-привітання, яке можна надіслати людині разом із цією писанкою (1-2 речення)"
+	"headline": "Коротка й зрозуміла суть писанки (до 6–8 слів, без пишномовності)",
+	"meaning": "Стисле пояснення, що означають обрані символи, кольори та поділ яйця (1 короткий абзац на 2–3 речення)",
+	"wish": "Коротке, просте й тепле побажання для людини, якій дарують цю писанку (1 речення)"
 }`;
 
 			try {
