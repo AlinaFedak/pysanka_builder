@@ -205,7 +205,6 @@ export function Navbar() {
 							</span>
 						</button>
 
-						{/* Слайдер вибору теми ☀️ / 🌙 */}
 						<button
 							type="button"
 							role="switch"
@@ -237,7 +236,6 @@ export function Navbar() {
 						</button>
 					</div>
 
-					{/* Права частина: навігація + профіль */}
 					<div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
 						{navLinks.map((link) => {
 							const isActive =
@@ -261,7 +259,6 @@ export function Navbar() {
 							);
 						})}
 
-						{/* Кнопка профілю / входу */}
 						{!loading &&
 							(user ? (
 								<div className="ml-1 flex items-center gap-1.5 border-l border-stone-200 pl-2 dark:border-stone-700">
@@ -313,7 +310,6 @@ export function Navbar() {
 				</nav>
 			</header>
 
-			{/* Діалог попередження про незбережені зміни при виході з конструктора */}
 			{pendingHref && (
 				<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
 					<div className="w-full max-w-sm rounded-2xl border border-stone-200 bg-white p-5 shadow-xl dark:border-stone-700 dark:bg-[#2c2825]">
