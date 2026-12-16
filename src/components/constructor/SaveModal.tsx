@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { usePysanka } from '@/context/PysankaContext';
@@ -12,77 +12,28 @@ import { SavedPysanka } from '@/types/pysanka';
 interface SaveModalProps {
 	isOpen: boolean;
 	onClose: () => void;
+	onSuccess?: () => void;
 }
 
-function SaveModalForm({ onClose }: { onClose: () => void }) {
+function SaveModalForm({
+	onClose,
+	onSuccess,
+}: {
+	onClose: () => void;
+	onSuccess?: () => void;
+}) {
 	const { state, dispatch } = usePysanka();
 	const { lang } = usePreferences();
 	const { user, displayName } = useAuth();
 	const router = useRouter();
 
-	const cleanDraftTitle = state.draftTitle.replace(/\s*\(копія\)$/, '').trim();
-	const [title, setTitle] = useState(state.editingId ? state.draftTitle : '');
-	const [suggestedTitle, setSuggestedTitle] = useState(
-		!state.editingId && cleanDraftTitle ? cleanDraftTitle : ''
-	);
-	const [loadingTitle, setLoadingTitle] = useState(false);
-
+	const [title, setTitle] = useState(state.draftTitle);
 	const [author, setAuthor] = useState(state.draftAuthor);
 	const [authorEdited, setAuthorEdited] = useState(false);
 	const [submitting, setSubmitting] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
 	const effectiveAuthor = authorEdited ? author : author || displayName;
-
-	useEffect(() => {
-		if (state.editingId || cleanDraftTitle) return;
-		let cancelled = false;
-
-		fetch('/api/ai', {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({
-				action: 'suggest_title',
-				config: state.config,
-				lang,
-			}),
-		})
-			.then((res) => (res.ok ? res.json() : null))
-			.then((data) => {
-				if (!cancelled && data?.title) {
-					setSuggestedTitle(data.title);
-				}
-			})
-			.catch(() => {});
-
-		return () => {
-			cancelled = true;
-		};
-	}, [state.editingId, cleanDraftTitle, state.config, lang]);
-
-	async function handleRefreshSuggestion() {
-		if (loadingTitle) return;
-		setLoadingTitle(true);
-		try {
-			const res = await fetch('/api/ai', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					action: 'suggest_title',
-					config: state.config,
-					lang,
-				}),
-			});
-			if (res.ok) {
-				const data = await res.json();
-				if (data?.title) {
-					setSuggestedTitle(data.title);
-				}
-			}
-		} finally {
-			setLoadingTitle(false);
-		}
-	}
 
 	async function handleSubmit(e: React.FormEvent) {
 		e.preventDefault();
@@ -188,7 +139,12 @@ function SaveModalForm({ onClose }: { onClose: () => void }) {
 
 			dispatch({ type: 'RESET' });
 			onClose();
-			router.push('/gallery');
+
+			if (onSuccess) {
+				onSuccess();
+			} else {
+				router.push('/gallery');
+			}
 		} catch (err) {
 			setError(
 				err instanceof Error
@@ -217,7 +173,7 @@ function SaveModalForm({ onClose }: { onClose: () => void }) {
 				<p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
 					{lang === 'en'
 						? 'Enter a title and your name to add your work to the gallery.'
-						: 'Вкажи унікальну назву та своє ім’я, щоб додати роботу до галереї.'}
+						: 'Вкажіть унікальну назву та своє ім’я, щоб додати роботу до галереї.'}
 				</p>
 
 				{!user && (
@@ -244,49 +200,12 @@ function SaveModalForm({ onClose }: { onClose: () => void }) {
 
 				<form onSubmit={handleSubmit} className="mt-4 space-y-4">
 					<div>
-						<div className="flex items-center justify-between gap-2">
-							<label
-								htmlFor="pysanka-title"
-								className="block text-xs font-semibold text-stone-700 dark:text-stone-300"
-							>
-								{lang === 'en' ? 'Title *' : 'Назва писанки *'}
-							</label>
-
-							{suggestedTitle && title !== suggestedTitle ? (
-								<div className="flex items-center gap-1">
-									<button
-										type="button"
-										onClick={() => setTitle(suggestedTitle)}
-										className="rounded-full bg-amber-100/90 px-2.5 py-0.5 text-[11px] font-medium text-amber-950 transition hover:bg-amber-200 dark:bg-amber-900/40 dark:text-amber-200"
-									>
-										✨ {suggestedTitle}
-									</button>
-									<button
-										type="button"
-										onClick={handleRefreshSuggestion}
-										disabled={loadingTitle}
-										title={lang === 'en' ? 'Another idea' : 'Інший варіант'}
-										className="rounded-full px-1.5 py-0.5 text-xs text-stone-500 hover:bg-stone-100 dark:hover:bg-stone-800"
-									>
-										{loadingTitle ? '…' : '↻'}
-									</button>
-								</div>
-							) : (
-								<button
-									type="button"
-									onClick={handleRefreshSuggestion}
-									disabled={loadingTitle}
-									className="text-[11px] font-medium text-amber-800 hover:underline dark:text-amber-400"
-								>
-									{loadingTitle
-										? '...'
-										: lang === 'en'
-											? '✨ Suggest name'
-											: '✨ Підказати назву'}
-								</button>
-							)}
-						</div>
-
+						<label
+							htmlFor="pysanka-title"
+							className="block text-xs font-semibold text-stone-700 dark:text-stone-300"
+						>
+							{lang === 'en' ? 'Title *' : 'Назва писанки *'}
+						</label>
 						<input
 							id="pysanka-title"
 							type="text"
@@ -296,11 +215,7 @@ function SaveModalForm({ onClose }: { onClose: () => void }) {
 							value={title}
 							onChange={(e) => setTitle(e.target.value)}
 							placeholder={
-								suggestedTitle
-									? `${lang === 'en' ? 'AI idea:' : 'AI пропонує:'} ${suggestedTitle}`
-									: lang === 'en'
-										? 'e.g. Hutsul Star'
-										: 'Наприклад: Гуцульська ружа'
+								lang === 'en' ? 'e.g. Hutsul Star' : 'Наприклад: Гуцульська ружа'
 							}
 							className="mt-1 w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-amber-600 focus:outline-none dark:border-stone-700 dark:bg-stone-800 dark:text-stone-100"
 						/>
@@ -324,7 +239,7 @@ function SaveModalForm({ onClose }: { onClose: () => void }) {
 								setAuthorEdited(true);
 								setAuthor(e.target.value);
 							}}
-							placeholder={lang === 'en' ? 'Your name' : 'Твоє ім’я'}
+							placeholder={lang === 'en' ? 'Your name' : 'Ваше ім’я'}
 							className="mt-1 w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-amber-600 focus:outline-none dark:border-stone-700 dark:bg-stone-800 dark:text-stone-100"
 						/>
 					</div>
@@ -364,7 +279,7 @@ function SaveModalForm({ onClose }: { onClose: () => void }) {
 	);
 }
 
-export function SaveModal({ isOpen, onClose }: SaveModalProps) {
+export function SaveModal({ isOpen, onClose, onSuccess }: SaveModalProps) {
 	if (!isOpen) return null;
-	return <SaveModalForm onClose={onClose} />;
+	return <SaveModalForm onClose={onClose} onSuccess={onSuccess} />;
 }

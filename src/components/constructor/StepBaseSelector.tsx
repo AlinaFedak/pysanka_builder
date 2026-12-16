@@ -87,7 +87,6 @@ interface CompositionBlueprint {
 
 const COMPOSITION_BLUEPRINTS: CompositionBlueprint[] = [
 	{
-		// 1. Четвертинки: центральний знак + 4 симетричні кутові елементи
 		structure: 'quarters',
 		symmetry: 'all',
 		slots: [
@@ -96,7 +95,6 @@ const COMPOSITION_BLUEPRINTS: CompositionBlueprint[] = [
 		],
 	},
 	{
-		// 2. Вісімки: сонячний вінок по колу + центральна зірка
 		structure: 'eighths',
 		symmetry: 'all',
 		slots: [
@@ -105,7 +103,6 @@ const COMPOSITION_BLUEPRINTS: CompositionBlueprint[] = [
 		],
 	},
 	{
-		// 3. Половинки: верхній та нижній яруси по боках + центральний оберіг
 		structure: 'halves',
 		symmetry: 'all',
 		slots: [
@@ -115,7 +112,6 @@ const COMPOSITION_BLUEPRINTS: CompositionBlueprint[] = [
 		],
 	},
 	{
-		// 4. 1/16: віночок через сектор + центральний акцент
 		structure: 'sixteenths',
 		symmetry: 'alternate',
 		slots: [
@@ -219,15 +215,15 @@ export function StepBaseSelector({ onNext }: StepBaseSelectorProps) {
 	}
 
 	return (
-		<div className="space-y-5">
+		<div className="space-y-6">
 			{/* Блок швидкого рандомайзера композиції */}
-			<div className="rounded-2xl border border-amber-300/80 bg-gradient-to-br from-amber-50 to-orange-50/60 p-3.5 dark:border-amber-700/60 dark:from-amber-950/40 dark:to-stone-900">
+			<div className="rounded-2xl border border-amber-300/80 bg-gradient-to-br from-amber-50 to-orange-50/60 p-4 dark:border-amber-700/60 dark:from-amber-950/40 dark:to-stone-900">
 				<div className="flex items-center justify-between gap-3">
 					<div>
-						<div className="text-xs font-bold text-amber-950 dark:text-amber-200">
+						<div className="text-sm font-bold text-amber-950 dark:text-amber-200">
 							{lang === 'en' ? '🎲 Random Composition' : '🎲 Випадковий ескіз'}
 						</div>
-						<p className="mt-0.5 text-[11px] text-stone-600 dark:text-stone-400">
+						<p className="mt-1 text-sm text-stone-600 dark:text-stone-300">
 							{lastPresetLabel
 								? lastPresetLabel
 								: lang === 'en'
@@ -239,7 +235,7 @@ export function StepBaseSelector({ onNext }: StepBaseSelectorProps) {
 					<button
 						type="button"
 						onClick={handleRandomize}
-						className="shrink-0 rounded-xl bg-amber-700 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-amber-800 active:scale-[0.98]"
+						className="shrink-0 rounded-xl bg-amber-700 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-amber-800 active:scale-[0.98]"
 					>
 						{lang === 'en' ? 'Randomize' : 'Згенерувати'}
 					</button>
@@ -247,10 +243,10 @@ export function StepBaseSelector({ onNext }: StepBaseSelectorProps) {
 			</div>
 
 			<div>
-				<h2 className="text-base font-bold text-stone-800 dark:text-stone-100">
+				<h2 className="text-lg font-bold text-stone-800 dark:text-stone-100">
 					{lang === 'en' ? '1. Egg Type' : '1. Вид яйця'}
 				</h2>
-				<div className="mt-2 grid grid-cols-3 gap-2">
+				<div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
 					{SPECIES_OPTIONS.map((item) => {
 						const active = species === item.value;
 						return (
@@ -258,16 +254,16 @@ export function StepBaseSelector({ onNext }: StepBaseSelectorProps) {
 								key={item.value}
 								type="button"
 								onClick={() => dispatch({ type: 'SET_SPECIES', payload: item.value })}
-								className={`rounded-xl border p-2.5 text-left transition ${
+								className={`rounded-xl border p-3.5 text-left transition ${
 									active
 										? 'border-amber-600 bg-amber-50 ring-2 ring-amber-500/30 dark:border-amber-500 dark:bg-amber-950/40'
 										: 'border-stone-200 bg-white hover:border-amber-300 dark:border-stone-700 dark:bg-stone-800 dark:hover:border-amber-600'
 								}`}
 							>
-								<div className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+								<div className="text-base font-bold text-stone-900 dark:text-stone-100">
 									{lang === 'en' ? item.labelEn : item.labelUk}
 								</div>
-								<div className="mt-0.5 text-[11px] leading-tight text-stone-500 dark:text-stone-400">
+								<div className="mt-1 text-sm leading-snug text-stone-600 dark:text-stone-300">
 									{lang === 'en' ? item.descEn : item.descUk}
 								</div>
 							</button>
@@ -278,10 +274,10 @@ export function StepBaseSelector({ onNext }: StepBaseSelectorProps) {
 
 			{species !== 'quail' ? (
 				<div>
-					<h2 className="text-base font-bold text-stone-800 dark:text-stone-100">
+					<h2 className="text-lg font-bold text-stone-800 dark:text-stone-100">
 						{lang === 'en' ? '2. Shell Color' : '2. Колір основи'}
 					</h2>
-					<div className="mt-2 grid grid-cols-2 gap-3">
+					<div className="mt-2.5 grid grid-cols-2 gap-3">
 						{COLOR_OPTIONS.map((item) => {
 							const active = color === item.value;
 							return (
@@ -289,14 +285,14 @@ export function StepBaseSelector({ onNext }: StepBaseSelectorProps) {
 									key={item.value}
 									type="button"
 									onClick={() => dispatch({ type: 'SET_COLOR', payload: item.value })}
-									className={`flex items-center gap-3 rounded-xl border p-3 transition ${
+									className={`flex items-center gap-3 rounded-xl border p-3.5 transition ${
 										active
 											? 'border-amber-600 bg-amber-50 ring-2 ring-amber-500/30 dark:border-amber-500 dark:bg-amber-950/40'
 											: 'border-stone-200 bg-white hover:border-amber-300 dark:border-stone-700 dark:bg-stone-800 dark:hover:border-amber-600'
 									}`}
 								>
-									<span className={`h-6 w-6 rounded-full border ${item.swatch}`} />
-									<span className="text-sm font-medium text-stone-800 dark:text-stone-100">
+									<span className={`h-7 w-7 rounded-full border ${item.swatch}`} />
+									<span className="text-base font-semibold text-stone-800 dark:text-stone-100">
 										{lang === 'en' ? item.labelEn : item.labelUk}
 									</span>
 								</button>
@@ -305,7 +301,7 @@ export function StepBaseSelector({ onNext }: StepBaseSelectorProps) {
 					</div>
 				</div>
 			) : (
-				<div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200">
+				<div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-sm text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200">
 					{lang === 'en'
 						? 'Shell color is skipped for quail eggs due to their natural speckled pattern.'
 						: 'Для перепелиного яйця вибір кольору пропускається — воно має природне рябе забарвлення.'}
@@ -315,7 +311,7 @@ export function StepBaseSelector({ onNext }: StepBaseSelectorProps) {
 			<button
 				type="button"
 				onClick={onNext}
-				className="w-full rounded-xl bg-amber-700 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-amber-800 active:scale-[0.99]"
+				className="w-full rounded-xl bg-amber-700 py-3.5 text-base font-semibold text-white shadow-sm transition hover:bg-amber-800 active:scale-[0.99]"
 			>
 				{lang === 'en' ? 'Next: Ornament Grid ➔' : 'Далі: структура орнаменту ➔'}
 			</button>

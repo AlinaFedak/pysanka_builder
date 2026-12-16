@@ -14,33 +14,40 @@ import {
 	SavedPysanka,
 	SymbolItem,
 } from '@/types/pysanka';
-import { getStageIndex, getWaxSymbolColor } from '@/utils/colors';
+import { getWaxSymbolColor } from '@/utils/colors';
 
 export type ConstructorStep = 1 | 2 | 3;
+
+interface DyeSnapshot {
+	dyeStage: DyeStage;
+	isWaxMelted: boolean;
+}
 
 interface PysankaState {
 	step: ConstructorStep;
 	maxUnlockedStep: ConstructorStep;
 	config: PysankaConfig;
-	dyeHistory: DyeStage[];
+	dyeHistory: DyeSnapshot[];
 	selectedUid: string | null;
 	editingId: string | null;
 	draftTitle: string;
 	draftAuthor: string;
+	hasUnsavedChanges: boolean;
 }
 
 type Action =
 	| { type: 'SET_STEP'; payload: ConstructorStep }
-	| { type: 'UNLOCK_AND_GO_STEP'; payload: ConstructorStep }
-	| { type: 'SET_MODE'; payload: EditorMode }
-	| { type: 'DIP_DYE'; payload: DyeStage }
-	| { type: 'UNDO_DYE_STEP' }
-	| { type: 'MELT_WAX' }
+	| { type: 'UNLOCK_AND_SET_STEP'; payload: ConstructorStep }
 	| { type: 'SET_SPECIES'; payload: EggSpecies }
 	| { type: 'SET_COLOR'; payload: EggColor }
 	| { type: 'SET_STRUCTURE'; payload: GridStructure }
 	| { type: 'SET_DIVIDER'; payload: DividerStyle }
 	| { type: 'SET_SYMMETRY'; payload: SymmetryMode }
+	| { type: 'SET_MODE'; payload: EditorMode }
+	| { type: 'DIP_DYE'; payload: DyeStage }
+	| { type: 'SET_DYE_STAGE'; payload: DyeStage }
+	| { type: 'UNDO_DYE_STEP' }
+	| { type: 'TOGGLE_MELT_WAX' }
 	| { type: 'ADD_SYMBOL'; payload: SymbolItem }
 	| { type: 'SELECT_SYMBOL'; payload: string | null }
 	| { type: 'SET_SYMBOL_POSITION'; payload: { uid: string; x: number; y: number } }
@@ -49,11 +56,11 @@ type Action =
 	| { type: 'ROTATE_SYMBOL'; payload: number }
 	| { type: 'SET_SYMBOL_ROTATION'; payload: number }
 	| { type: 'SCALE_SYMBOL'; payload: number }
-	| { type: 'REMOVE_SELECTED' }
+	| { type: 'SET_SYMBOL_SCALE'; payload: number }
 	| { type: 'REMOVE_SYMBOL_BY_UID'; payload: string }
+	| { type: 'REMOVE_SELECTED' }
 	| { type: 'LOAD_PYSANKA'; payload: { pysanka: SavedPysanka; mode: 'edit' | 'copy' } }
-	| { type: 'RESET' }
-	| { type: 'SET_SYMBOL_SCALE'; payload: number };
+	| { type: 'RESET' };
 
 const initialState: PysankaState = {
 	step: 1,
@@ -74,7 +81,13 @@ const initialState: PysankaState = {
 	editingId: null,
 	draftTitle: '',
 	draftAuthor: '',
+	hasUnsavedChanges: false,
 };
+
+function normalizeAngle(deg: number): number {
+	const wrapped = ((deg % 360) + 360) % 360;
+	return wrapped > 180 ? wrapped - 360 : wrapped;
+}
 
 function pysankaReducer(state: PysankaState, action: Action): PysankaState {
 	switch (action.type) {
@@ -83,9 +96,8 @@ function pysankaReducer(state: PysankaState, action: Action): PysankaState {
 			return { ...state, step: action.payload };
 		}
 
-		case 'UNLOCK_AND_GO_STEP': {
-			const nextMax =
-				action.payload > state.maxUnlockedStep ? action.payload : state.maxUnlockedStep;
+		case 'UNLOCK_AND_SET_STEP': {
+			const nextMax = Math.max(state.maxUnlockedStep, action.payload) as ConstructorStep;
 			return {
 				...state,
 				step: action.payload,
@@ -93,131 +105,23 @@ function pysankaReducer(state: PysankaState, action: Action): PysankaState {
 			};
 		}
 
-		case 'SET_MODE':
+		case 'SET_SPECIES':
 			return {
 				...state,
-				config: {
-					...state.config,
-					mode: action.payload,
-					isWaxMelted: action.payload === 'wax' ? false : state.config.isWaxMelted,
-				},
-			};
-
-		case 'DIP_DYE': {
-			const nextStage = action.payload;
-			if (nextStage === state.config.dyeStage && !state.config.isWaxMelted) {
-				return state;
-			}
-			return {
-				...state,
-				dyeHistory: [...state.dyeHistory, state.config.dyeStage],
-				config: {
-					...state.config,
-					dyeStage: nextStage,
-					isWaxMelted: false,
-				},
-			};
-		}
-
-		case 'UNDO_DYE_STEP': {
-			if (state.config.isWaxMelted) {
-				return {
-					...state,
-					config: {
-						...state.config,
-						isWaxMelted: false,
-					},
-				};
-			}
-
-			if (state.dyeHistory.length === 0) return state;
-
-			const prevStage = state.dyeHistory[state.dyeHistory.length - 1];
-			const nextHistory = state.dyeHistory.slice(0, -1);
-			const prevIdx = getStageIndex(prevStage);
-			const fallbackColor = getWaxSymbolColor(
-				prevStage,
-				state.config.species,
-				state.config.color
-			);
-
-			const updatedSymbols = state.config.placedSymbols.map((sym) => {
-				const symStage: DyeStage =
-					!sym.color ||
-					sym.color === 'white' ||
-					sym.color === 'brown' ||
-					sym.color === 'quail' ||
-					sym.color === 'original'
-						? 'base'
-						: sym.color;
-				if (getStageIndex(symStage) > prevIdx) {
-					return { ...sym, color: fallbackColor };
-				}
-				return sym;
-			});
-
-			return {
-				...state,
-				dyeHistory: nextHistory,
-				config: {
-					...state.config,
-					dyeStage: prevStage,
-					isWaxMelted: false,
-					placedSymbols: updatedSymbols,
-				},
-			};
-		}
-
-		case 'MELT_WAX':
-			return {
-				...state,
-				config: {
-					...state.config,
-					isWaxMelted: true,
-				},
-			};
-
-		case 'SET_SPECIES': {
-			const nextColor = action.payload === 'quail' ? null : state.config.color || 'white';
-			const updatedSymbols =
-				state.config.mode === 'wax'
-					? state.config.placedSymbols.map((item) =>
-							item.color === 'white' || item.color === 'brown' || item.color === 'quail'
-								? { ...item, color: getWaxSymbolColor('base', action.payload, nextColor) }
-								: item
-						)
-					: state.config.placedSymbols;
-
-			return {
-				...state,
+				hasUnsavedChanges: true,
 				config: {
 					...state.config,
 					species: action.payload,
-					color: nextColor,
-					placedSymbols: updatedSymbols,
+					color: action.payload === 'quail' ? null : state.config.color || 'white',
 				},
 			};
-		}
 
-		case 'SET_COLOR': {
-			const updatedSymbols =
-				state.config.mode === 'wax'
-					? state.config.placedSymbols.map((item) =>
-							item.color === 'white' || item.color === 'brown' || item.color === 'quail'
-								? { ...item, color: getWaxSymbolColor('base', state.config.species, action.payload) }
-								: item
-						)
-					: state.config.placedSymbols;
-
+		case 'SET_COLOR':
 			return {
 				...state,
-				config: {
-					...state.config,
-					color: action.payload,
-					placedSymbols: updatedSymbols,
-				},
+				hasUnsavedChanges: true,
+				config: { ...state.config, color: action.payload },
 			};
-		}
 
 		case 'SET_STRUCTURE': {
 			const isFreestyle = action.payload === 'freestyle';
@@ -229,6 +133,7 @@ function pysankaReducer(state: PysankaState, action: Action): PysankaState {
 
 			return {
 				...state,
+				hasUnsavedChanges: true,
 				config: {
 					...state.config,
 					structure: action.payload,
@@ -245,12 +150,14 @@ function pysankaReducer(state: PysankaState, action: Action): PysankaState {
 		case 'SET_DIVIDER':
 			return {
 				...state,
+				hasUnsavedChanges: true,
 				config: { ...state.config, divider: action.payload },
 			};
 
 		case 'SET_SYMMETRY':
 			return {
 				...state,
+				hasUnsavedChanges: true,
 				config: {
 					...state.config,
 					symmetry: action.payload,
@@ -261,12 +168,70 @@ function pysankaReducer(state: PysankaState, action: Action): PysankaState {
 				},
 			};
 
+		case 'SET_MODE':
+			return {
+				...state,
+				config: {
+					...state.config,
+					mode: action.payload,
+					isWaxMelted: action.payload === 'sketch' ? false : state.config.isWaxMelted,
+				},
+			};
+
+		case 'DIP_DYE':
+		case 'SET_DYE_STAGE': {
+			const snapshot: DyeSnapshot = {
+				dyeStage: state.config.dyeStage,
+				isWaxMelted: state.config.isWaxMelted,
+			};
+			return {
+				...state,
+				hasUnsavedChanges: true,
+				dyeHistory: [...state.dyeHistory, snapshot],
+				config: {
+					...state.config,
+					dyeStage: action.payload,
+					isWaxMelted: false,
+				},
+			};
+		}
+
+		case 'TOGGLE_MELT_WAX': {
+			const snapshot: DyeSnapshot = {
+				dyeStage: state.config.dyeStage,
+				isWaxMelted: state.config.isWaxMelted,
+			};
+			return {
+				...state,
+				hasUnsavedChanges: true,
+				dyeHistory: [...state.dyeHistory, snapshot],
+				config: {
+					...state.config,
+					isWaxMelted: !state.config.isWaxMelted,
+				},
+			};
+		}
+
+		case 'UNDO_DYE_STEP': {
+			if (state.dyeHistory.length === 0) return state;
+			const prev = state.dyeHistory[state.dyeHistory.length - 1];
+			return {
+				...state,
+				dyeHistory: state.dyeHistory.slice(0, -1),
+				config: {
+					...state.config,
+					dyeStage: prev.dyeStage,
+					isWaxMelted: prev.isWaxMelted,
+				},
+			};
+		}
+
 		case 'ADD_SYMBOL': {
 			const newUid = `sym-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 			const startX = state.config.symmetry !== 'none' ? 37 : 50;
 			const startY = state.config.symmetry !== 'none' ? 39 : 50;
 
-			const defaultColor: SymbolColor =
+			const initialColor: SymbolColor =
 				state.config.mode === 'wax'
 					? getWaxSymbolColor(
 							state.config.dyeStage,
@@ -285,10 +250,11 @@ function pysankaReducer(state: PysankaState, action: Action): PysankaState {
 				scale: 1,
 				rotation: 0,
 				symmetry: state.config.symmetry,
-				color: defaultColor,
+				color: initialColor,
 			};
 			return {
 				...state,
+				hasUnsavedChanges: true,
 				config: {
 					...state.config,
 					isWaxMelted: state.config.mode === 'wax' ? false : state.config.isWaxMelted,
@@ -304,14 +270,15 @@ function pysankaReducer(state: PysankaState, action: Action): PysankaState {
 		case 'SET_SYMBOL_POSITION':
 			return {
 				...state,
+				hasUnsavedChanges: true,
 				config: {
 					...state.config,
 					placedSymbols: state.config.placedSymbols.map((item) =>
 						item.uid === action.payload.uid
 							? {
 									...item,
-									x: action.payload.x,
-									y: action.payload.y,
+									x: Math.min(115, Math.max(-15, action.payload.x)),
+									y: Math.min(115, Math.max(-15, action.payload.y)),
 								}
 							: item
 					),
@@ -322,6 +289,7 @@ function pysankaReducer(state: PysankaState, action: Action): PysankaState {
 			if (!state.selectedUid) return state;
 			return {
 				...state,
+				hasUnsavedChanges: true,
 				config: {
 					...state.config,
 					placedSymbols: state.config.placedSymbols.map((item) =>
@@ -337,6 +305,7 @@ function pysankaReducer(state: PysankaState, action: Action): PysankaState {
 			if (!state.selectedUid) return state;
 			return {
 				...state,
+				hasUnsavedChanges: true,
 				config: {
 					...state.config,
 					placedSymbols: state.config.placedSymbols.map((item) =>
@@ -352,13 +321,17 @@ function pysankaReducer(state: PysankaState, action: Action): PysankaState {
 			if (!state.selectedUid) return state;
 			return {
 				...state,
+				hasUnsavedChanges: true,
 				config: {
 					...state.config,
-					placedSymbols: state.config.placedSymbols.map((item) => {
-						if (item.uid !== state.selectedUid) return item;
-						const nextRot = (((item.rotation || 0) + action.payload + 180) % 360) - 180;
-						return { ...item, rotation: Math.round(nextRot) };
-					}),
+					placedSymbols: state.config.placedSymbols.map((item) =>
+						item.uid === state.selectedUid
+							? {
+									...item,
+									rotation: normalizeAngle((item.rotation ?? 0) + action.payload),
+								}
+							: item
+					),
 				},
 			};
 		}
@@ -367,11 +340,12 @@ function pysankaReducer(state: PysankaState, action: Action): PysankaState {
 			if (!state.selectedUid) return state;
 			return {
 				...state,
+				hasUnsavedChanges: true,
 				config: {
 					...state.config,
 					placedSymbols: state.config.placedSymbols.map((item) =>
 						item.uid === state.selectedUid
-							? { ...item, rotation: action.payload }
+							? { ...item, rotation: normalizeAngle(action.payload) }
 							: item
 					),
 				},
@@ -382,13 +356,17 @@ function pysankaReducer(state: PysankaState, action: Action): PysankaState {
 			if (!state.selectedUid) return state;
 			return {
 				...state,
+				hasUnsavedChanges: true,
 				config: {
 					...state.config,
 					placedSymbols: state.config.placedSymbols.map((item) =>
 						item.uid === state.selectedUid
 							? {
 									...item,
-									scale: Math.min(2, Math.max(0.4, Number((item.scale + action.payload).toFixed(1)))),
+									scale: Math.min(
+										2,
+										Math.max(0.4, Number((item.scale + action.payload).toFixed(2)))
+									),
 								}
 							: item
 					),
@@ -400,13 +378,17 @@ function pysankaReducer(state: PysankaState, action: Action): PysankaState {
 			if (!state.selectedUid) return state;
 			return {
 				...state,
+				hasUnsavedChanges: true,
 				config: {
 					...state.config,
 					placedSymbols: state.config.placedSymbols.map((item) =>
 						item.uid === state.selectedUid
 							? {
 									...item,
-									scale: Math.min(2, Math.max(0.4, Number(action.payload.toFixed(2)))),
+									scale: Math.min(
+										2,
+										Math.max(0.4, Number(action.payload.toFixed(2)))
+									),
 								}
 							: item
 					),
@@ -414,10 +396,24 @@ function pysankaReducer(state: PysankaState, action: Action): PysankaState {
 			};
 		}
 
+		case 'REMOVE_SYMBOL_BY_UID':
+			return {
+				...state,
+				hasUnsavedChanges: true,
+				config: {
+					...state.config,
+					placedSymbols: state.config.placedSymbols.filter(
+						(item) => item.uid !== action.payload
+					),
+				},
+				selectedUid: state.selectedUid === action.payload ? null : state.selectedUid,
+			};
+
 		case 'REMOVE_SELECTED': {
 			if (!state.selectedUid) return state;
 			return {
 				...state,
+				hasUnsavedChanges: true,
 				config: {
 					...state.config,
 					placedSymbols: state.config.placedSymbols.filter(
@@ -428,27 +424,14 @@ function pysankaReducer(state: PysankaState, action: Action): PysankaState {
 			};
 		}
 
-		case 'REMOVE_SYMBOL_BY_UID': {
-			return {
-				...state,
-				config: {
-					...state.config,
-					placedSymbols: state.config.placedSymbols.filter(
-						(item) => item.uid !== action.payload
-					),
-				},
-				selectedUid: state.selectedUid === action.payload ? null : state.selectedUid,
-			};
-		}
-
 		case 'LOAD_PYSANKA': {
 			const { pysanka, mode } = action.payload;
 			const clonedSymbols = pysanka.placedSymbols.map((sym, idx) => ({
 				...sym,
 				uid: mode === 'copy' ? `sym-${Date.now()}-${idx}` : sym.uid,
-				rotation: sym.rotation || 0,
+				rotation: sym.rotation ?? 0,
 				symmetry: sym.symmetry || pysanka.symmetry || 'none',
-				color: sym.color || 'original',
+				color: sym.color || 'red',
 			}));
 
 			return {
@@ -462,14 +445,15 @@ function pysankaReducer(state: PysankaState, action: Action): PysankaState {
 					symmetry: pysanka.symmetry || 'none',
 					mode: pysanka.mode || 'sketch',
 					dyeStage: pysanka.dyeStage || 'base',
-					isWaxMelted: pysanka.isWaxMelted ?? true,
+					isWaxMelted: pysanka.isWaxMelted ?? false,
 					placedSymbols: clonedSymbols,
 				},
-				dyeHistory: pysanka.dyeStage && pysanka.dyeStage !== 'base' ? ['base'] : [],
+				dyeHistory: [],
 				selectedUid: clonedSymbols[0]?.uid || null,
 				editingId: mode === 'edit' ? pysanka.id : null,
-				draftTitle: mode === 'copy' ? `${pysanka.title} (copy)` : pysanka.title,
+				draftTitle: mode === 'copy' ? `${pysanka.title} (копія)` : pysanka.title,
 				draftAuthor: pysanka.author,
+				hasUnsavedChanges: mode === 'copy',
 			};
 		}
 
